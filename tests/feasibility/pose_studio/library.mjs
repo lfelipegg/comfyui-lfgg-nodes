@@ -44,16 +44,26 @@ try {
       const baseline = await heap();
       const start = Date.now();
       await click("Browse poses");
+      const opened = Date.now();
       await page.locator(".lfgg-tiles img").first().waitFor();
-      console.log(port, vue, "open ms", Date.now() - start);
+      console.log(port, vue, "open ms", opened - start, "first image ms", Date.now() - start);
       const grid = page.locator(".lfgg-tiles");
-      assert.equal(await grid.getByRole("button").count(), 224);
+      assert.equal(await grid.getByRole("button").count(), 448);
       const scroll = Date.now();
       await grid.evaluate((g) => (g.scrollTop = g.scrollHeight));
       await grid.locator("button").last().scrollIntoViewIfNeeded();
       await grid.getByRole("button").last().locator("img").waitFor();
       console.log("scroll ms", Date.now() - scroll);
       const search = page.getByLabel("Search poses");
+      const last = grid.getByRole("button").last().locator("img");
+      const image = await last.getAttribute("src");
+      const revisit = Date.now();
+      await search.fill("collection 2 prize");
+      assert.equal(await grid.getByRole("button").count(), 1);
+      assert.equal(await last.getAttribute("src"), image);
+      console.log("cached search ms", Date.now() - revisit);
+      await search.fill("collection 2");
+      assert.equal(await grid.getByRole("button").count(), 224);
       await search.fill("twist");
       await page.getByLabel("Style", { exact: true }).selectOption("Floor");
       await page.getByRole("button", { name: /Reclining spinal twist/ }).waitFor();
@@ -142,7 +152,7 @@ try {
       assert.deepEqual(JSON.parse(await state()), result);
       if (!vue) {
         const entries = JSON.parse(backup).entries;
-        const copies = Array.from({ length: 224 }, (_, i) => ({
+        const copies = Array.from({ length: 448 }, (_, i) => ({
           ...entries[i % entries.length],
           id: "test-" + i,
           name: "Study " + i,
@@ -157,10 +167,20 @@ try {
         });
         await click("Import poses");
         await page.getByText("Imported into My poses.").waitFor();
-        await search.fill("Study 223");
+        await search.fill("Study 447");
         await grid.locator("img").first().waitFor();
-        console.log("224 personal copies, JS heap before/after", baseline, await heap());
         await click("Back");
+        for (let i = 0; i < 3; i++) {
+          const reopen = Date.now();
+          await click("Browse poses");
+          await grid.locator("img").first().waitFor();
+          console.log("reopen ms", Date.now() - reopen);
+          await search.fill("stag handstand");
+          await grid.getByRole("button").click();
+          await page.getByRole("button", { name: "Use pose" }).waitFor();
+          await click("Back");
+        }
+        console.log("448 personal copies, JS heap before/after", baseline, await heap());
         await click("Cancel");
       }
       await page.close();

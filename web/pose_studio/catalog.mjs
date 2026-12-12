@@ -1,3 +1,4 @@
+import { expand } from "./expansion.mjs";
 import {
   axes,
   axisAngle,
@@ -102,7 +103,7 @@ const pilot = [
     53,
     {
       support: "Knee",
-      legs: [[-91, 97, 12, -6], kneel],
+      legs: [[-91, 97, 12, -4.2], kneel],
       spine: 47,
       chest: [25, 17],
       neck: 17,
@@ -369,7 +370,7 @@ export function catalog(model) {
           head: [0, 31],
           arms: [[-11, -90], rest],
           legs: [
-            [10, 8],
+            [10, 8, 0, -14],
             [-11, 20],
           ],
         },
@@ -415,8 +416,8 @@ export function catalog(model) {
         spine: [0, 0, -i * 8],
         head: [0, -i * 14],
         legs: [
-          [0, 0, 4],
-          [0, 6, 7],
+          [0, 0, 6],
+          [0, 6, 7, -3.5],
         ],
       },
       i ? "Wing " + i : "Center",
@@ -432,7 +433,7 @@ export function catalog(model) {
         spine: 17,
         neck: 19,
         legs: [
-          [-16, 19, 5],
+          [-16, 19, 5, 0],
           [4, 8, 6],
         ],
         arms: [reach([0.012, 1.14 + i * 0.034, 0.54], [0.56, -1, 0], [-89], 2), rest],
@@ -643,7 +644,10 @@ export function catalog(model) {
         pelvis: [0, 5, 11],
         spine: [0, 0, -23],
         head: [0, -24, 9],
-        legs: [[-26, 29, 19], straight],
+        legs: [
+          [-26, 29, 19],
+          [0, 0, 0, 0.75],
+        ],
         arms: [rest, waist(-1)],
       },
     ],
@@ -766,11 +770,18 @@ export function catalog(model) {
           [-93, 122, 21, -32],
           [18, 83, 13, -20],
         ],
-        extra: { upperChest: 16 },
+        extra: {
+          upperChest: 16,
+          leftHand: 8,
+          leftIndex1: -25,
+          leftMiddle1: -25,
+          leftRing1: -25,
+          leftLittle1: -25,
+        },
         spine: 53,
         chest: [32, -10, -16],
         arms: [
-          [-91, -3, 0, 0, -70, 0],
+          [-89.5, -3, 0, 0, -69, 0],
           [41, -11, 71],
         ],
         neck: -30,
@@ -859,7 +870,7 @@ export function catalog(model) {
           [47, -9, 51],
         ],
         legs: [
-          [-38, 66, 8],
+          [-36, 62, 8],
           [-34, 62, 9],
         ],
       },
@@ -910,7 +921,7 @@ export function catalog(model) {
       "Twisted low lunge",
       43,
       {
-        legs: [[-90, 90, 8], kneel],
+        legs: [[-91.5, 90, 8, 1.5], kneel],
         spine: [33, 32],
         chest: [16, 38],
         arms: [wing, [-66, -8, 22]],
@@ -986,12 +997,12 @@ export function catalog(model) {
         support: "Shoulders",
         tilt: -113,
         legs: [
-          [16, 105, 3, -10],
-          [16, 105, 3, -10],
+          [16, 105, 3, -7.75],
+          [16, 105, 3, -7.75],
         ],
-        spine: -18,
-        neck: 39,
-        head: 12,
+        spine: -21,
+        neck: 45,
+        head: 19,
         arms: [
           [46, -4, 4],
           [46, -4, 4],
@@ -1023,10 +1034,10 @@ export function catalog(model) {
         tilt: [0, 0, -88],
         spine: [0, 0, 32],
         legs: [
-          [0, 6],
+          [0, 6, -2, -6],
           [-43, 67, 11],
         ],
-        arms: [[-21, -99, 2], waist(-1)],
+        arms: [[-21, -99, -4], waist(-1)],
         head: [0, 0, 24],
       },
     ],
@@ -1060,8 +1071,8 @@ export function catalog(model) {
       {
         support: "Seat",
         legs: [
-          [-142, 125, 4],
-          [-142, 126, 4],
+          [-144.5, 125.5, 4],
+          [-144.5, 125.5, 4],
         ],
         arms: both((s) => wrist(s * 0.137, 1.121, 0.345, s)),
         head: 16,
@@ -1379,13 +1390,15 @@ export function catalog(model) {
     0.26,
   );
 
-  const row = (specs, space = 0.84, depth = 0) => specs.map((spec, i) => [i * space, i * depth, 0, spec]);
+  const row = (specs, space = 0.84, depth = 0) =>
+    specs.map((spec, i) => [i * space, i * depth, 0, spec]);
   const ring = (n, r, fn) =>
     Array.from({ length: n }, (_, i) => {
       const a = (360 * i) / n;
       return [-r * Math.sin(rad(a)), -r * Math.cos(rad(a)), a, fn(i)];
     });
   const squat = {
+    extra: { leftAnkle: [-50, 0, -7], rightAnkle: [-50, 0, 7] },
     legs: [
       [-68, 118, 19],
       [-68, 118, 19],
@@ -1574,7 +1587,7 @@ export function catalog(model) {
     ]),
   );
 
-  function partial(name, style, joints, angle = 23) {
+  function partial(name, style, joints, angle = 23, tags = []) {
     entry(
       name,
       style,
@@ -1590,7 +1603,7 @@ export function catalog(model) {
           contacts: {},
         },
       ],
-      ["gesture"],
+      ["gesture", ...tags],
       true,
     );
   }
@@ -1621,7 +1634,11 @@ export function catalog(model) {
     leftLittle2: q(84),
     leftLittle3: q(51),
   });
-  partial("Tucked thumb", "Finger", { leftThumb1: q(22, -38, 43), leftThumb2: q(37), leftThumb3: q(27) });
+  partial("Tucked thumb", "Finger", {
+    leftThumb1: q(22, -38, 43),
+    leftThumb2: q(37),
+    leftThumb3: q(27),
+  });
   partial("Bent middle knuckle", "Finger", { leftMiddle2: q(83) }, 68);
   partial("Wrist flexion", "Hand", { leftWrist: q(59) }, 69);
   partial("Elbow bend", "Arm", { leftElbow: q(-93) }, 59);
@@ -2091,6 +2108,7 @@ export function catalog(model) {
       "Deep second-position plié",
       14,
       {
+        extra: { leftAnkle: [-49, 0, -12.5], rightAnkle: [-49, 0, 12.5] },
         legs: [
           [-53, 107, 29, -49, 7],
           [-53, 107, 29, -49, 7],
@@ -2267,13 +2285,13 @@ export function catalog(model) {
       21,
       {
         support: "Palm",
-        tilt: [0, 0, -63],
+        tilt: [0, 0, -64.5],
         extra: { leftHand: [0, 0, -22] },
         legs: [
           [0, 0, 5],
           [0, 0, 41, 26],
         ],
-        arms: [[0, -7, 55, 0, [0, 0, -40]], wing],
+        arms: [[0, -7, 45, 0, [0, 0, -40]], wing],
         head: [0, -32, 16],
       },
     ],
@@ -2381,14 +2399,15 @@ export function catalog(model) {
       "Half roll onto a shoulder",
       29,
       {
-        tilt: -150,
+        tilt: -152,
         support: "Shoulders",
         legs: [
           [-105, 24, 10, 33],
           [-48, 34, 17, 34],
         ],
-        spine: 28,
-        neck: 34,
+        spine: 26,
+        neck: 39,
+        head: 9,
         arms: [
           [52, -21, 24],
           [-103, -14, 48],
@@ -2417,8 +2436,8 @@ export function catalog(model) {
     ...seated,
     spine: -9,
     arms: [
-      [51, -9, 9],
-      [51, -9, 9],
+      [56, -9, 9],
+      [56, -9, 9],
     ],
   };
   pair(
@@ -2462,7 +2481,7 @@ export function catalog(model) {
     {
       legs: [
         [6, 13],
-        [-22, 19],
+        [-22, 19, 0, 6.25],
       ],
       spine: [0, 0, 7],
       head: [-21, -10],
@@ -2506,7 +2525,7 @@ export function catalog(model) {
     "Portrait",
     0.36,
     sitBack,
-    { ...floorSit, legs: [[-141, 120, 8], lineLegs[1]], arms: folded },
+    { ...floorSit, legs: [[-143, 119.5, 8], lineLegs[1]], arms: folded },
     -89,
     91,
   );
@@ -2550,8 +2569,8 @@ export function catalog(model) {
       tilt: 105,
       support: "Palms",
       arms: [
-        [-102, -5, 0, 0, -78],
-        [-102, -5, 0, 0, -78],
+        [-107, -5, 0, 0, -78],
+        [-107, -5, 0, 0, -78],
       ],
       legs: [
         [1, 4, 3, 33],
@@ -2572,8 +2591,8 @@ export function catalog(model) {
     {
       ...floorSit,
       legs: [
-        [-115, 56, 9],
-        [-115, 56, 9],
+        [-115, 56, 9, 61.5],
+        [-115, 56, 9, 61.5],
       ],
       arms: [
         [-99, -12],
@@ -2752,7 +2771,7 @@ export function catalog(model) {
     "Three-way high five",
     "Everyday",
     24,
-    ring(3, 0.32, (i) => ({ ...high, legs: i ? step : [straight, straight], head: -18 })),
+    ring(3, 0.3, (i) => ({ ...high, legs: i ? step : [straight, straight], head: -18 })),
     [
       [1, "left", 0, "leftHand", [0, 0.028, 0]],
       [2, "left", 1, "leftHand", [0, 0.032, 0]],
@@ -2792,7 +2811,7 @@ export function catalog(model) {
         [-90, 0, 27],
         [-90, 0, 27],
       ],
-      arms: [up, rest],
+      arms: [up, [14, -14, 2]],
       spine: [16 + i * 7, 0, -19],
     })),
   );
@@ -2863,6 +2882,7 @@ export function catalog(model) {
       0,
       {
         tilt: [0, 0, -12 - i * 15],
+        extra: i < 2 ? { leftAnkle: [10, 0, 9 + i * 15] } : {},
         legs: step,
         arms: [
           [-33, -38, 21],
@@ -3012,5 +3032,6 @@ export function catalog(model) {
       0.79,
     ),
   );
+  expand({ solo, group, partial, q, curl, reach });
   return list;
 }

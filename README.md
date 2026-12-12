@@ -138,8 +138,9 @@ bend handle, plant feet or link a hand to another surface. **Focus** and
 orbit inspect the pose without changing any of the eight output views.
 **Copy view to camera** saves the framing in the draft.
 
-**Body → Browse poses** opens 112 solo poses, 40 pairs, 12 arrangements
-each for three through six figures and 24 partial gestures. Search, assign
+**Body → Browse poses** opens 224 solo poses, 80 pairs, 24 arrangements
+each for three through six figures and 48 partial gestures. Search for
+`collection 2` to see the 224 newest templates. Assign
 roles, mirror and inspect the result. **Keep placement** preserves the
 anchor. **Fit to floor** adjusts grounded figures and is also available
 after Stand, Sit, Crouch or Reach. Review conflicts before **Use pose**,

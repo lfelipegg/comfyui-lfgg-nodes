@@ -3,13 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { loadScene } from "../../web/pose_studio/scene.mjs";
 import { axisAngle, axes, skeleton, distance } from "../../web/pose_studio/rig.mjs";
-import { contactPoint } from "../../web/pose_studio/posing.mjs";
+import { contactPoint, sole } from "../../web/pose_studio/posing.mjs";
 import { catalog } from "../../web/pose_studio/catalog.mjs";
 import { candidate, reflect, bottom } from "../../web/pose_studio/templates.mjs";
 
 const model = JSON.parse(readFileSync("web/pose_studio/rig.json"));
-const scene = () =>
-  loadScene(readFileSync("tests/fixtures/pose_studio/standing.json", "utf8"), "front");
+const scene = () => loadScene(readFileSync("tests/fixtures/pose_studio/standing.json", "utf8"), "front");
 const entries = catalog(model);
 const find = (name) => entries.find((t) => t.name === name);
 const pilot = [
@@ -50,15 +49,9 @@ for (const name of pilot)
       assert.equal(result.blocked, false);
       for (const p of result.scene.figures) {
         const gap = bottom(p, model) - s.floor;
-        assert.ok(
-          name === "Split leap" ? gap > 0.08 : Math.abs(gap) < 0.01,
-          name + " floor " + gap,
-        );
+        assert.ok(name === "Split leap" ? gap > 0.08 : Math.abs(gap) < 0.01, name + " floor " + gap);
         for (const [hand, c] of Object.entries(p.contacts)) {
-          const error = distance(
-            skeleton(p, model)[hand].point,
-            contactPoint(result.scene, c, model),
-          );
+          const error = distance(skeleton(p, model)[hand].point, contactPoint(result.scene, c, model));
           assert.ok(error < 0.02, name + " " + hand + " " + error);
         }
       }
@@ -136,7 +129,7 @@ test("catalog quotas, metadata, contacts and geometry signatures", () => {
     assert.ok(!seen.has(signature(t)) && !seen.has(signature(reflect(t))), t.name);
     seen.add(signature(t));
   }
-  assert.deepEqual(totals, [24, 112, 40, 12, 12, 12, 12]);
+  assert.deepEqual(totals, [48, 224, 80, 24, 24, 24, 24]);
 });
 test("reject corrupt backups and cycles", async () => {
   await assert.rejects(readBackup(new Blob([new Uint8Array([255])])));
@@ -153,18 +146,33 @@ test("keep placement shares the anchor's support plane for mixed stances", () =>
   assert.equal(cast[0].position[1], 0.25);
   assert.ok(Math.abs(bottom(cast[0], model) - bottom(cast[1], model)) < 0.01);
 });
-test("neutral contact checks include all full arrangements", () => {
+test("holds reach within 2 cm on standard casts and new mixed-height ensembles", () => {
+  const profiles = [
+    { height: 1.76, build: 1, shoulders: 1, hips: 1 },
+    { height: 1.68, build: 0.82, shoulders: 0.9, hips: 0.95 },
+    { height: 1.86, build: 1.16, shoulders: 1.15, hips: 1 },
+  ];
   for (const t of entries.filter((t) => t.roles.some((r) => Object.keys(r.contacts).length))) {
-    const s = scene(),
-      result = candidate(s, t, model, { fit: true });
-    for (const p of result.cast)
-      for (const [hand, c] of Object.entries(p.contacts)) {
-        assert.ok(
-          distance(skeleton(p, model)[hand].point, contactPoint(result.scene, c, model)) < 0.02,
-          t.name,
-        );
-      }
+    const mixed = t.tags.includes("collection 2");
+    for (const profile of mixed ? [...profiles, null] : profiles) {
+      const figures = t.roles.map((_, i) => ({ ...neutral(i), ...(profile ?? profiles[1 + (i % 2)]) }));
+      const result = candidate({ ...scene(), figures }, t, model, { fit: true });
+      if (mixed) assert.ok(!result.warnings.some((w) => w.includes("overlap")), t.name);
+      for (const p of result.cast)
+        for (const [hand, c] of Object.entries(p.contacts)) {
+          const gap = distance(skeleton(p, model)[hand].point, contactPoint(result.scene, c, model));
+          assert.ok(gap < 0.02, [t.name, profile?.height ?? "mixed", hand, gap].join(" "));
+        }
+    }
   }
+});
+test("the Broad goddess stance keeps both automatic sole targets within 1 cm before rounding", () => {
+  const s = scene();
+  Object.assign(s.figures[0], { height: 1.86, build: 1.16, shoulders: 1.15, hips: 1 });
+  const { cast: [p] } = candidate(s, find("Goddess with an eagle wrap"), model, { fit: true });
+  const bones = skeleton(p, model);
+  for (const side of ["left", "right"])
+    assert.ok(distance(sole(p, bones, side), p.plants[side].point) < 0.01, side);
 });
 test("mixed heights, custom limb lengths, assignment and explicit releases", () => {
   const s = scene(),
@@ -193,8 +201,7 @@ test("mixed heights, custom limb lengths, assignment and explicit releases", () 
   );
 });
 test("pinch touches, both bridge heels and seat are grounded, sprint and crow support", () => {
-  const bones = (name) =>
-    skeleton(candidate(scene(), find(name), model, { fit: true }).cast[0], model);
+  const bones = (name) => skeleton(candidate(scene(), find(name), model, { fit: true }).cast[0], model);
   const pinch = bones("Precision pinch");
   assert.ok(distance(pinch.leftIndexTip.point, pinch.leftThumbTip.point) < 0.017);
   for (const side of ["left", "right"]) {
@@ -214,9 +221,7 @@ test("authored joints stay within the rig and solo silhouettes are distinct from
     const r = t.roles[0];
     const bones = skeleton({ ...neutral(0), joints: r.joints, rotation: r.rotation }, model);
     return Object.entries(bones)
-      .filter(([k]) =>
-        /^(head|chest)$|Elbow|Wrist|Hand|Knee|Ankle|ToeTip|Shoulder|MiddleTip/.test(k),
-      )
+      .filter(([k]) => /^(head|chest)$|Elbow|Wrist|Hand|Knee|Ankle|ToeTip|Shoulder|MiddleTip/.test(k))
       .flatMap(([, b]) => b.point.map((x, i) => x - bones.pelvis.point[i]));
   };
   for (const t of entries) {
@@ -323,5 +328,145 @@ test("every fitted neutral role clears the stage and grounded roles touch it", (
       const flying = t.roles[i].support === "Airborne";
       assert.ok(flying ? gap > 0 : Math.abs(gap) < 0.01, t.name + " " + gap);
     });
+  }
+});
+
+const expansionPilot = [
+  "Stork with a square arm frame",
+  "Surrender with open palms",
+  "Thread a trouser leg",
+  "Straddle a chair backwards",
+  "Corkscrew vault release",
+  "Tilted attitude turn",
+  "Stag handstand",
+  "Rock to a diagonal tuck",
+  "Kneel to comfort a seated friend",
+  "Coach a half kneeling twist",
+  "Dress rehearsal fitting",
+  "Family around a rocker",
+  "Receiving a medal",
+  "Two households meet",
+  "Two finger peace sign",
+  "Listen with cupped hand",
+];
+
+test("expansion pilot supports inversion, flight, assigned helpers and sparse edits", () => {
+  for (const name of expansionPilot) {
+    const t = find(name);
+    assert.ok(t, name);
+    validateTemplate(t);
+    assert.deepEqual(reflect(reflect(t)), t);
+    const s = scene();
+    const { cast, blocked, warnings } = candidate(s, t, model, { fit: true });
+    assert.equal(blocked, false);
+    assert.ok(!warnings.some((w) => /palm gap|knee gap|contact gap/.test(w)), name + warnings);
+    const b = skeleton(cast[0], model);
+    if (name === "Stag handstand") {
+      for (const side of ["left", "right"]) {
+        assert.ok(b[side + "Hand"].point[1] < 0.05);
+        assert.ok(b[side + "Ankle"].point[1] > b.head.point[1] + 0.8);
+      }
+    }
+    if (name === "Corkscrew vault release") assert.ok(bottom(cast[0], model) > 0.08);
+    if (name === "Two finger peace sign") {
+      assert.ok(distance(b.leftIndexTip.point, b.leftMiddleTip.point) > 0.04);
+      assert.ok(distance(b.leftRingTip.point, b.leftHand.point) < 0.09);
+    }
+    if (t.roles.length > 1)
+      assert.ok(
+        cast.some((p) => Object.keys(p.contacts).length),
+        name,
+      );
+  }
+});
+
+test("all 48 partial poses round trip and preserve every unselected local rotation on either side", () => {
+  const parts = entries.filter((t) => t.partial);
+  assert.equal(parts.length, 48);
+  for (const t of decode(encode(parts)))
+    for (const pose of [t, reflect(t)]) {
+      const s = scene(),
+        p = s.figures[0];
+      for (const key of new Set(Object.values(regions).flat())) p.joints[key] = axisAngle(axes[0], 0.09);
+      const { cast } = candidate(s, pose, model, { fit: true });
+      assert.deepEqual(cast[0].joints, { ...p.joints, ...pose.roles[0].joints }, t.name);
+      assert.deepEqual(cast[0].position, p.position);
+    }
+});
+
+test("secondary supports clear the original shoulder, knee, palm and seat gaps", () => {
+  for (const name of [
+    "Half roll onto a shoulder",
+    "Twisted low lunge",
+    "Wheelbarrow balance",
+    "Seated knees to chest",
+    "Circular seated stretch",
+  ]) {
+    const trial = candidate(scene(), find(name), model, { fit: true });
+    assert.deepEqual(trial.warnings, [], name);
+  }
+});
+
+test("collection two covers all eight solo styles and five pair themes", () => {
+  const extra = entries.filter((t) => t.tags.includes("collection 2") && !t.partial);
+  for (const style of ["Fashion", "Portrait", "Everyday", "Seated", "Action", "Dance", "Yoga", "Floor"])
+    assert.equal(extra.filter((t) => t.roles.length === 1 && t.style === style).length, 14, style);
+  for (const theme of ["affection", "cooperation", "duet", "athletic", "editorial"])
+    assert.equal(extra.filter((t) => t.roles.length === 2 && t.tags.includes(theme)).length, 8, theme);
+});
+
+test("collection two has six gestures, grips, upper and lower body selections each", () => {
+  const parts = entries.filter((t) => t.partial && t.tags.includes("collection 2"));
+  assert.equal(parts.length, 24);
+  for (const tag of ["grip", "upper", "lower"])
+    assert.equal(parts.filter((t) => t.tags.includes(tag)).length, 6, tag);
+  assert.equal(parts.filter((t) => t.style === "Hand" && !t.tags.includes("grip")).length, 6);
+});
+
+// Internal distances discard camera, heading and translation. Sorting whole
+// role signatures and hip separations also catches a reordered cast.
+function shape(t) {
+  const points = t.roles.map((r) => {
+    const b = skeleton(
+      { ...neutral(0), position: r.offset, rotation: r.rotation, joints: r.joints },
+      model,
+    );
+    return [
+      "pelvis",
+      "head",
+      "chest",
+      "leftElbow",
+      "rightElbow",
+      "leftHand",
+      "rightHand",
+      "leftKnee",
+      "rightKnee",
+      "leftAnkle",
+      "rightAnkle",
+      "leftToeTip",
+      "rightToeTip",
+    ].map((k) => b[k].point);
+  });
+  const lengths = (ps) => ps.flatMap((a, i) => ps.slice(0, i).map((b) => distance(a, b)));
+  const roles = points.map(lengths);
+  // Compare each landmark pair across the cast independently of who is first.
+  return [
+    ...lengths(points.map((p) => p[0])).sort((a, b) => a - b),
+    ...roles[0].flatMap((_, i) => roles.map((r) => r[i]).sort((a, b) => a - b)),
+  ];
+}
+test("new full poses differ in limb geometry or ensemble spacing even after reflection", () => {
+  const previous = new Map();
+  for (const t of entries.filter((t) => !t.partial)) {
+    const n = t.roles.length,
+      shapes = previous.get(n) ?? [];
+    const current = shape(t);
+    if (t.tags.includes("collection 2"))
+      for (const [name, other] of shapes) {
+        const rms = distance(current, other) / Math.sqrt(current.length);
+        assert.ok(rms > 0.05, t.name + " resembles " + name + " " + rms);
+      }
+    shapes.push([t.name, current], [t.name, shape(reflect(t))]);
+    previous.set(n, shapes);
   }
 });

@@ -125,3 +125,18 @@ On isolated loopback hosts with the complete archive installed, run
 downloads, screenshots and local preview outputs. The library probe changes
 the test host theme and renderer settings. The fallback probe queues an
 applied library pose with another template still under review.
+
+From the checkout root, run
+`node tests/feasibility/pose_studio/template_fit.mjs` for the full library
+or append a zero-based start and exclusive end. The probe prints one JSON
+line per full arrangement and profile. It uses Fit to floor, the standing
+fixture, Neutral, Slim, Broad, alternating Slim and Broad, and a fixture
+with asymmetric limb lengths. `gaps` and `soles` are unrounded distances
+in centimeters for hand contacts and automatic plants in cast order.
+Warnings include surface gaps and potential overlaps. This probe needs no
+host or network. Keep redirected results in the disposable directory.
+
+The library probe checks 448 built-ins, searches for the second collection,
+checks thumbnail reuse and times a jump to the end. The legacy runs also
+import 448 personal copies and time three more opens. Heap samples are
+coarse browser estimates. Use a fresh browser profile for each run.

@@ -18,6 +18,7 @@ EXPECTED_PATHS = {
     "web/pose_studio.js",
     "web/pose_studio/capture.mjs",
     "web/pose_studio/catalog.mjs",
+    "web/pose_studio/expansion.mjs",
     "web/pose_studio/templates.mjs",
     "web/pose_studio/collection.mjs",
     "web/pose_studio/library.mjs",

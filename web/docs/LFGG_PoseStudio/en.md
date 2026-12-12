@@ -7,7 +7,9 @@ head leaves the gaze target in place. Use **Focus** for a close view.
 
 ## Browse and reuse poses
 
-Under **Body**, choose **Browse poses**. Search by name or tag. Combine
+Under **Body**, choose **Browse poses**. Search the 448 built-ins by name
+or tag. Search for `collection 2` to browse the latest 224, `grip` for hand
+shapes or `duet` for partner dances. Combine
 style, figure count, region, support and full or partial filters. Select
 a tile to try it on the draft. Drag the preview or use the direction
 buttons to inspect the pose. **Mirror** swaps sides for the entire pose.
