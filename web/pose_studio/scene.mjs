@@ -92,13 +92,13 @@ function vector(v, label, rotation = false) {
     );
 }
 
-const articulated = new Set([...joints, "pelvis", "upperChest"]);
+export const articulated = new Set([...joints, "pelvis", "upperChest"]);
 const poleKeys = new Set();
 for (const side of ["left", "right"]) {
   for (const part of ["Clavicle", "Hand", "Foot", "Toes"]) articulated.add(side + part);
   for (const part of ["Wrist", "Ankle"]) poleKeys.add(side + part);
 }
-function constraints(p, figures) {
+export function constraints(p, figures) {
   requireField(object(p.plants) && object(p.poles) && object(p.contacts), "invalid constraints");
   for (const [name, d] of Object.entries(p.poles)) {
     requireField(poleKeys.has(name), "unknown bend target");
@@ -126,7 +126,7 @@ function constraints(p, figures) {
     vector(contact.offset, "contact");
   }
 }
-function validateFigure(figure, enhanced) {
+export function validateFigure(figure, enhanced) {
   const allowedJoints = enhanced ? articulated : joints;
   fields(
     figure,

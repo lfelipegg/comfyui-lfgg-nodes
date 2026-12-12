@@ -101,6 +101,19 @@ export function edit(
     ui[key] = v;
     rebuild();
   };
+  ui.library = async (mode, shortcut) => {
+    try {
+      const { library } = await import("./library.mjs");
+      if (dialog.open && !dialog.querySelector("dialog[open]"))
+        library(dialog, draft, person(), model, camera(), ratio, mode, shortcut, (next) =>
+          change(() => {
+            draft = next;
+          }),
+        );
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  };
   const toolBar = element("div");
   toolBar.className = "lfgg-line";
   header.append(element("strong", "Pose Studio"), undo, redo, toolBar);

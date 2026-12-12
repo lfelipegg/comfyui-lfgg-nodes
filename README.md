@@ -138,6 +138,14 @@ bend handle, plant feet or link a hand to another surface. **Focus** and
 orbit inspect the pose without changing any of the eight output views.
 **Copy view to camera** saves the framing in the draft.
 
+**Body → Browse poses** opens 112 solo poses, 40 pairs, 12 arrangements
+each for three through six figures and 24 partial gestures. Search, assign
+roles, mirror and inspect the result. **Keep placement** preserves the
+anchor. **Fit to floor** adjusts grounded figures and is also available
+after Stand, Sit, Crouch or Reach. Review conflicts before **Use pose**,
+which adds one undo step. **Save pose** writes to **My poses** immediately,
+even if you later cancel the scene.
+
 Older scenes upgrade in memory with the same pose, pins and camera framing.
 The new skin can change the silhouette. **Apply** writes the upgraded scene
 and its solved rotations, contacts and camera settings to the graph.
@@ -611,8 +619,12 @@ File pickers read local guides, captures (up to eight views, 32 MiB and
 24 MP each, 128 MiB total), a calibration manifest up to 256 KiB, and
 the optional 41.4 MB toolkit. The browser checks SHA-256 before importing
 the runtime. Capture files, calibration and raw detections stay local.
-Saved poses, optional labels and derived status are workflow data. It
-adds no backend routes and writes no files. The optional background is
+Applied poses, optional labels and derived status are workflow data.
+**My poses** uses IndexedDB in the current browser profile and origin.
+Only explicit JSON downloads write backup files. Import reads a selected
+UTF-8 backup up to 16 MiB, 512 poses and 256 KiB per pose. No library data
+is uploaded. The node adds no backend routes or server file writes.
+The optional background is
 ordinary ComfyUI workflow data and reaches the host.
 
 The sizing nodes use standard-library integer math plus tensor shape

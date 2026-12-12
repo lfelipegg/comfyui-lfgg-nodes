@@ -3,9 +3,9 @@ import { add, conjugate, mul, rotate, sub } from "./rig.mjs";
 
 const resources = new WeakMap();
 const cache = new WeakMap();
-function geometry(person, model) {
-  const key = JSON.stringify(person);
-  if (cache.get(person)?.key !== key) cache.set(person, { key, ...mesh(person, model) });
+export function geometry(person, model, thumbnail = false) {
+  const key = JSON.stringify([thumbnail, person]);
+  if (cache.get(person)?.key !== key) cache.set(person, { key, ...mesh(person, model, thumbnail) });
   return cache.get(person);
 }
 
@@ -140,7 +140,7 @@ export function dispose(canvas) {
   }
 }
 
-export function draw(canvas, scene, camera, model, transparent = false) {
+export function draw(canvas, scene, camera, model, transparent = false, thumbnail = false) {
   const { gl, program, slots } = resources.get(canvas) ?? initialize(canvas);
   if (gl.isContextLost()) throw Error("Graphics context lost. Reopen the editor to retry.");
   const shade = { light: 0.94, gray: 0.24, dark: 0.065 }[scene.backdrop];
@@ -155,7 +155,7 @@ export function draw(canvas, scene, camera, model, transparent = false) {
   // Reuse at most six buffer pairs. Camera changes leave all six intact.
   for (const [i, person] of scene.figures.entries()) {
     const slot = (slots[i] ??= { vertex: gl.createBuffer(), elements: gl.createBuffer() });
-    const { data, indices } = geometry(person, model);
+    const { data, indices } = geometry(person, model, thumbnail);
     gl.bindBuffer(gl.ARRAY_BUFFER, slot.vertex);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, slot.elements);
     if (slot.data !== data) {

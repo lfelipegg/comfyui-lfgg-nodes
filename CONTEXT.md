@@ -177,6 +177,37 @@ The arrangement of a figure's body parts relative to one another, independent
 of the figure's placement and the camera angle.
 _Avoid_: Shot, placement
 
+**Pose template**:
+A reusable pose for all or part of one figure, or an arrangement of
+several figures. Each figure keeps its proportions and remains editable.
+_Avoid_: Body shape, saved scene
+
+**Partial pose**:
+A pose template for selected parts of one figure, from a single finger
+joint to a combination of body regions.
+_Avoid_: Partial reconstruction
+
+**Group template**:
+A pose template for two to six figures that describes how they stand,
+sit or move in relation to one another, including where they touch.
+
+**Template role**:
+One named part in a group template, such as the dancer leading a turn.
+An existing figure or a new figure can fill the role.
+
+**Anchor figure**:
+The figure whose position and facing guide the placement of a group
+template.
+_Avoid_: Pin, camera target
+
+**Pose library**:
+The collection of built-in pose templates and those the user has saved
+for reuse in Pose Studio.
+
+**My poses**:
+The personal part of the pose library that an artist can use across
+workflows, back up and share.
+
 **Pose scene**:
 One or more figures arranged together in three dimensions, with one or
 more output cameras framing the same group.

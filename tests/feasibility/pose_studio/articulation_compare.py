@@ -1,5 +1,6 @@
 """Compare each isolated editor canvas with the same headless render."""
 
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,9 @@ from lfgg_nodes.pose_scene import load_scene
 names = (
     "cross hips face raised crouch kneel sit walk run look twist tiptoe shake grasp six"
 ).split()
+if "--templates" in sys.argv:
+    names = sorted(p.stem for p in Path(".").glob("*.vertices"))
+    assert names
 for name in names:
     scene = load_scene(Path(name + ".json").read_text(), "c0,c1,c2,c3")
     vertices = np.fromfile(name + ".vertices", dtype=np.float32).reshape(-1, 3)

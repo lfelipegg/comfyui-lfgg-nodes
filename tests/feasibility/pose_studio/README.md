@@ -108,3 +108,20 @@ requests. They write local diagnostic screenshots.
   independently, measured joint names supplied with final rig positions
   in meters, and associations flagged for known swaps or uncertainty.
   Qualification remains pending a suitable evaluation set.
+
+### Template library
+
+Copy the probes into a fresh disposable directory with Playwright available.
+Run `node templates.mjs "$REPO"` there to render all built-ins, or append
+zero-based start and exclusive end indices for a batch. Only local modules
+are served. It writes four WebGL PNGs, solved JSON and a vertex buffer per
+entry. Run `PYTHONPATH="$REPO" python articulation_compare.py --templates`
+in that directory. The comparator checks all the vertex files present.
+Inspect the views in addition to comparing the pixels.
+
+On isolated loopback hosts with the complete archive installed, run
+`node library.mjs 8291 8292`, `node studio.mjs 8291 8292` and
+`node fallback.mjs 8291 8292`. These use disposable graphs, browser storage,
+downloads, screenshots and local preview outputs. The library probe changes
+the test host theme and renderer settings. The fallback probe queues an
+applied library pose with another template still under review.

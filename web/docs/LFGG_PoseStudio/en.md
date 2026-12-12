@@ -5,6 +5,49 @@ skin near a joint to reveal its chain. Choose **Hand** for individual fingers
 and fingertips, or **Face** for the gaze target and expressions. Turning the
 head leaves the gaze target in place. Use **Focus** for a close view.
 
+## Browse and reuse poses
+
+Under **Body**, choose **Browse poses**. Search by name or tag. Combine
+style, figure count, region, support and full or partial filters. Select
+a tile to try it on the draft. Drag the preview or use the direction
+buttons to inspect the pose. **Mirror** swaps sides for the entire pose.
+**Back** or Escape dismisses it. Inspection leaves output cameras alone.
+
+- Assign a different figure to each role. Choosing an occupied role swaps
+  its assignment. **Add new** creates a neutral figure on **Use pose**.
+  Six figures fit in a scene. Chairs, walls and props are implied.
+- **Keep placement** keeps the anchor position and facing while applying
+  the body tilt. **Fit to floor** moves grounded figures vertically until
+  the lowest skin touches Floor Y. Check secondary contacts, especially
+  on unusual builds. Fit lifts airborne roles only if they intersect the
+  floor, leaving clearance of 5% of their height. After a shortcut,
+  use **Fit to floor** in Body to review the adjustment.
+- Pins, manual plants and surface contacts default to **Keep**. Review
+  gaps in centimeters. **Release** removes a specific hold on acceptance.
+  Incompatible partial holds and contacts that would move a bystander
+  block acceptance until resolved. **Use pose** makes one undoable draft
+  change. **Apply** saves ordinary solved figures in the workflow.
+
+## My poses
+
+**Save pose** saves immediately, independently of scene undo and Cancel.
+Select figures, an anchor, support and role names. For one figure, choose
+**Selected parts** and combine regions, fingers or single joints. Neutral
+angles are included. Moving a parent moves its descendants in space but
+keeps their unselected local angles. Partial poses preserve placement.
+The saved data excludes body proportions, world holds, external contacts,
+expressions, cameras and photo evidence.
+
+Anyone using this ComfyUI origin in this browser profile can see **My
+poses**. Export backups before switching origins or clearing site data.
+Review names, roles and tags before sharing. Select an entry to rename,
+copy, delete or export it. Save under the same name to replace it with
+confirmation. Export selected poses or the whole collection as JSON.
+Import previews duplicates and defaults to keeping both. It does not
+change the scene. Limits are 512 entries, 256 KiB per entry and 16 MiB
+total UTF-8 JSON. If storage is unavailable, use **Save pose → Export
+JSON** directly. Built-ins and applied workflows need no personal library.
+
 ## Pose directly
 
 - Drag a wrist, palm, ankle, foot or fingertip to reach a point. Hold Alt for

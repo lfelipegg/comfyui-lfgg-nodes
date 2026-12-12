@@ -260,15 +260,31 @@ export function inspect({
   if (ui.tab === "Body") {
     panel.append(element("strong", "Pose"));
     const pose = (name) =>
-      button(name, () =>
+      button(name, () => {
+        if (
+          Object.keys(p.pins).length ||
+          Object.values(p.plants).some((f) => f.mode !== "auto") ||
+          Object.keys(p.contacts).length ||
+          draft.figures.some((f) => Object.values(f.contacts).some((c) => c.id === p.id))
+        ) {
+          const copy = structuredClone(p);
+          preset(copy, name);
+          ui.library(name, copy);
+          return;
+        }
         bodyChange(() => {
           preset(p, name);
           for (const side of sides) if (p.plants[side]?.mode === "auto") delete p.plants[side];
-        }),
-      );
+        });
+      });
     panel.append(
       line(pose("Stand"), pose("Sit")),
       line(pose("Crouch"), pose("Reach")),
+      button("Fit to floor", () => ui.library("Fit to floor", p)),
+      line(
+        button("Browse poses", () => ui.library("Browse poses")),
+        button("Save pose", () => ui.library("Save pose")),
+      ),
       element("strong", "Proportions"),
     );
     const shape = (name, values) =>

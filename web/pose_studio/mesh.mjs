@@ -130,8 +130,9 @@ function sectionRows(person, part, model, sign) {
   });
 }
 
-export function mesh(person, model) {
+export function mesh(person, model, thumbnail = false) {
   const bones = skeleton(person, model);
+  const surfaces = {};
   const data = [],
     indices = [];
   const scale = person.height / 1760;
@@ -155,8 +156,27 @@ export function mesh(person, model) {
     const middle = part === "head" || part === "torso";
     for (const sign of middle ? [1] : [1, -1]) {
       const shape = proportions(person, sign === 1 ? "left" : "right", part !== "leg");
-      const rows = sectionRows(person, part, model, sign);
-      section(rows.length, middle ? 24 : 16, 1, (i, a) => {
+      let rows = sectionRows(person, part, model, sign);
+      // At tile size keep the joint caps but spend fewer vertices on the
+      // circumference and fingertips. Inspection always uses the full mesh.
+      if (thumbnail && digits.includes(part))
+        rows = rows.filter((_, i) => i % 3 === 0 || i === rows.length - 1);
+      const samples = thumbnail ? (middle ? 10 : 6) : middle ? 24 : 16;
+      const side = sign === 1 ? "left " : "right ";
+      // Classify rings in rest space, measure height only after skinning.
+      const regions = rows.map(({ y }) => {
+        if (part === "leg") {
+          if (y <= 100) return side + "foot";
+          if (Math.abs(y - 490) < 75) return side + "knee";
+          if (y > 780) return "seat";
+        }
+        if (part === "arm") {
+          if (y <= 806) return side + "palm";
+          if (y <= 1090) return side + "forearm";
+        }
+        if (part === "torso") return y < 940 ? "seat" : y < 1300 ? "trunk" : "shoulders";
+      });
+      section(rows.length, samples, 1, (i, a) => {
         const { x, y, z, rx, rz, chain } = rows[i];
         const rest = [x + rx * Math.cos(a), y, z + rz * Math.sin(a)];
         const point = middle ? rest : shape(rest, part === "leg" ? y < 85 : y < 805);
@@ -182,13 +202,17 @@ export function mesh(person, model) {
           const pivot = bones[key].rest;
           result = add(pivot, rotate(q, sub(result, pivot)));
         }
-        return transform("root", result);
+        const world = transform("root", result);
+        const key = regions[i];
+        if (key) surfaces[key] = Math.min(surfaces[key] ?? Infinity, world[1]);
+        return world;
       });
     }
   }
-  details(person, bones.head, (r, n, c, v) =>
-    section(r, n, c, (i, a) => transform("head", v(i, a))),
-  );
+  if (!thumbnail)
+    details(person, bones.head, (r, n, c, v) =>
+      section(r, n, c, (i, a) => transform("head", v(i, a))),
+    );
   for (let i = 0; i < indices.length; i += 3) {
     const a = indices[i] * 7,
       b = indices[i + 1] * 7,
@@ -211,5 +235,5 @@ export function mesh(person, model) {
     data[i + 4] = y;
     data[i + 5] = z;
   }
-  return { data: new Float32Array(data), indices: new Uint16Array(indices) };
+  return { surfaces, data: new Float32Array(data), indices: new Uint16Array(indices) };
 }

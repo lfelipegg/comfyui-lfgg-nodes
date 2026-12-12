@@ -166,10 +166,99 @@
   outline: 2px solid var(--lfgg-text);
   outline-offset: -2px;
 }
-.lfgg-studio :is(aside,section) > * {
+.lfgg-studio :is(aside, section) > * {
   flex-shrink: 0;
 }
 .lfgg-studio footer [role="status"] {
   overflow: auto;
   max-height: 5em;
+}
+
+.lfgg-library .lfgg-library-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 34%);
+  min-height: 0;
+  gap: 12px;
+}
+.lfgg-library .lfgg-browser {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 8px;
+}
+.lfgg-library .lfgg-filters,
+.lfgg-library .lfgg-selections,
+.lfgg-library .lfgg-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 164px), 1fr));
+  gap: 8px;
+  align-items: start;
+}
+.lfgg-library .lfgg-tiles {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 136px), 1fr));
+  overflow: auto;
+  padding: 4px;
+}
+.lfgg-library .lfgg-tiles button {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 2px;
+  gap: 4px;
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lfgg-library .lfgg-tiles button:not(:has(img))::before {
+  content: "";
+  width: 100%;
+  aspect-ratio: 1;
+  background: #111;
+}
+.lfgg-library .lfgg-tiles img {
+  width: 100%;
+  aspect-ratio: 1;
+}
+.lfgg-library .lfgg-inspect canvas {
+  width: 100%;
+  height: auto;
+  max-height: 44vh;
+  object-fit: contain;
+}
+.lfgg-library canvas[hidden] {
+  display: none;
+}
+.lfgg-library :is(label, button, input, select) {
+  min-width: 0;
+  min-height: 32px;
+}
+.lfgg-library label:has(input[type="checkbox"]) {
+  display: flex;
+}
+.lfgg-library p {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.lfgg-library :focus-visible,
+.lfgg-library button[aria-pressed="true"] {
+  outline: 2px solid currentColor;
+}
+.lfgg-library .lfgg-single {
+  grid-template-columns: minmax(0, 520px);
+  justify-content: center;
+}
+@media (max-width: 840px) {
+  .lfgg-library .lfgg-library-main {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: auto;
+  }
+  .lfgg-library .lfgg-tiles {
+    max-height: 44vh;
+  }
+  .lfgg-library .lfgg-browser {
+    min-height: auto;
+  }
+  .lfgg-library section {
+    overflow: visible;
+  }
 }

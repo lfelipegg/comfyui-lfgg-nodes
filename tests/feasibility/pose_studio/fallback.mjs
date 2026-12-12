@@ -32,6 +32,10 @@ try {
           node.widgets.find((w) => w.name === "long_side").value = 384;
         });
         await button("Edit scene").click();
+        await button("Browse poses").click();
+        await page.getByLabel("Search poses").fill("pivot");
+        await page.getByRole("button", { name: /Runway pivot/ }).click();
+        await button("Use pose").click();
         await button("Add camera").click();
         await button("Side view").click();
         await button("Copy view to camera").click();
@@ -47,7 +51,9 @@ try {
         });
         applied = await page.evaluate(async () => (await app.graphToPrompt()).output);
         await button("Edit scene").click();
-        await button("Reach").click();
+        await button("Browse poses").click();
+        await page.getByLabel("Search poses").fill("Crow balance");
+        await page.getByRole("button", { name: /Crow balance/ }).click();
       } else {
         await page.evaluate((data) => app.loadGraphData(data), saved);
         assert.equal(await button("Edit scene").count(), 0);
@@ -64,9 +70,7 @@ try {
       let record;
       for (let i = 0; i < 80 && !record; i++) {
         await page.waitForTimeout(150);
-        record = (await (await page.request.get(origin + "/history/" + prompt_id)).json())[
-          prompt_id
-        ];
+        record = (await (await page.request.get(origin + "/history/" + prompt_id)).json())[prompt_id];
       }
       assert.ok(record);
       const pixels = await page.evaluate(async (history) => {
@@ -88,6 +92,7 @@ try {
       assert.notDeepEqual(...pixels);
       if (enhanced) {
         digests = pixels;
+        await button("Back").click();
         await button("Cancel").click();
         const independent = await page.evaluate(() => {
           const node = app.graph.findNodesByType("LFGG_PoseStudio")[0];
