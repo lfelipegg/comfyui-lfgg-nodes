@@ -92,11 +92,80 @@ priority. Overlap warnings cover likely intersections around major body parts.
 Check close contact and deep bends from several angles. Fingers can intersect,
 and section boundaries can show around the shoulders and hips.
 
-## Inspect and save
+## Compose a camera
+
+For a portrait that leaves Front alone, choose **Add camera → Camera**.
+To adjust an existing shot, select it under **Preview camera** on the node
+and choose **Edit camera**. Check the name above the frame. You can switch
+cameras without losing draft edits. **Apply** saves them together and
+previews the active camera. A run during editing uses the previous Apply.
+
+1. Choose **Subject → Face → Three-quarter left**. The framing buttons fit
+   the selected figure, waist up, face, hand or selected joint. **Frame all**
+   fits the group. Fits keep the lens when possible and widen it if needed
+   to stay within the camera position limits.
+2. Drag over the figure to orbit. Shift-drag to pan. With the frame focused,
+   arrows orbit and Shift-arrows pan. Angle buttons use the figure's facing
+   or the scene axes for a group. They level roll and keep the target where
+   you placed it in the frame.
+3. Scroll or use **Lens zoom** to adjust vertical field of view from 5° to
+   120°. Smaller values zoom in. **Distance** moves along the subject ray
+   at a fixed lens angle. Type exact meters or degrees in the inspector.
+4. **Retarget** changes the pivot without moving the camera. **Subject**
+   and **Joint** also change the pivot. **Reframe** centers and fits it.
+   Check the frame for obstructions. A partially visible figure is valid.
+   If any view misses the scene, Apply opens that camera for recovery.
+   Try **Last valid view** when available or **Frame all**.
+
+The rectangle uses the aligned local output ratio. Linked size inputs may
+change framing when the graph runs. The CPU renderer makes the final
+visibility check. Antialiasing can differ slightly from the WebGL preview.
+
+### Follow a subject
+
+Each camera starts with **Follow → Off**. **Position** translates with the
+subject. **Position + Rotation** also turns with its local frame. Groups
+track position only. Change modes or adjust the composition at any time.
+The current shot becomes the starting point for the next pose edit.
+Follow resolves after a drag, including contact adjustments. Undo restores
+the pose and cameras together. Removing the subject stops follow.
+
+The workflow remembers targets and modes by camera ID. Reopening never
+moves a camera. The scene holds the resulting transforms and crops, so
+rendering needs neither the editor nor a preset. API clients moving
+figures must update any cameras they want to follow.
+
+### My cameras
+
+**Save camera** writes immediately to this browser profile and ComfyUI
+origin. A **Subject-relative** preset adapts to the destination subject,
+orientation and aspect ratio. It preserves relative distance, screen
+placement, field of view and follow. **Exact** restores the world view
+with follow off. A different aspect ratio can change its crop. Both
+include the background crop even if no background is connected.
+
+In **My cameras**, select a preset and check the destination preview.
+**Use preset** changes just the selected draft camera in one undo step.
+Choose **Add camera** first to keep both shots. The name, wires, order
+and shared dimensions stay with the destination camera.
+
+Rename, duplicate or delete personal shots here. Save under an existing
+name to confirm replacement. Library changes survive scene undo and
+Cancel. Export one, selected or all before clearing browser data.
+**Import cameras JSON** reviews duplicates and defaults to keeping both.
+Import never changes the scene. Backups use version 1 UTF-8 JSON, up to
+512 KiB, 512 entries and 64 characters per name. They contain no image,
+guide, capture files, output links or source figure IDs. If storage is
+unavailable or full, use **Save camera → Export JSON**.
+
+## Inspect while posing
 
 Drag empty space to orbit, Shift-drag to pan and scroll to change field of
 view. Navigation starts a temporary inspection view. **Return to camera**
 discards it. **Copy view to camera** updates the selected output in the draft.
+Entering **Camera** during inspection offers **Use this view** or a return
+to the named camera. Switching cameras discards a temporary inspection.
+Apply never copies an inspection automatically.
 
 | With the viewport focused | Action |
 | --- | --- |

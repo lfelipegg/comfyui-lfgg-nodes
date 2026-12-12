@@ -33,7 +33,11 @@ export function saveTemplate(cast, { name, tags = [], labels = [], parts, suppor
       for (const [hand, c] of Object.entries(p.contacts)) {
         const role = cast.findIndex((f) => f.id === c.id);
         if (role >= 0)
-          contacts[hand] = { role, joint: c.joint, offset: mul(c.offset, 1.76 / cast[role].height) };
+          contacts[hand] = {
+            role,
+            joint: c.joint,
+            offset: mul(c.offset, 1.76 / cast[role].height),
+          };
       }
     const joints = partial
       ? Object.fromEntries(parts.map((k) => [k, p.joints[k] ?? identity]))
@@ -41,7 +45,9 @@ export function saveTemplate(cast, { name, tags = [], labels = [], parts, suppor
     return {
       label: labels[i] || "Role " + (i + 1),
       support: partial ? "Partial" : supports[i] || "Feet",
-      offset: partial ? [0, 0, 0] : mul(rotate(inverse, sub(p.position, cast[0].position)), scale),
+      offset: partial
+        ? [0, 0, 0]
+        : mul(rotate(inverse, sub(p.position, cast[0].position)), scale),
       rotation: partial ? identity : product(inverse, p.rotation),
       joints,
       contacts,
@@ -101,7 +107,10 @@ function fields(o, list) {
 }
 function label(s, n = 64) {
   check(
-    typeof s === "string" && s.trim() && s.length <= n && !/[\x00-\x1f\x7f\ud800-\udfff]/u.test(s),
+    typeof s === "string" &&
+      s.trim() &&
+      s.length <= n &&
+      !/[\x00-\x1f\x7f\ud800-\udfff]/u.test(s),
     "Enter a short, single-line label.",
   );
 }
@@ -128,7 +137,10 @@ export function validateTemplate(t) {
   const figures = t.roles.map((r, i) => {
     fields(r, "label offset rotation joints contacts poles support");
     label(r.label);
-    check(supports.includes(r.support) && (r.support === "Partial") === t.partial, "Invalid support");
+    check(
+      supports.includes(r.support) && (r.support === "Partial") === t.partial,
+      "Invalid support",
+    );
     const f = {
       ...neutral(i),
       id: "r" + i,
@@ -193,26 +205,37 @@ export async function readBackup(file) {
 export const duplicate = (list, t) =>
   list.find((x) => x.id === t.id) ?? list.find((x) => x.name === t.name);
 export function merge(list, incoming, choices = []) {
+  return validate(mergeEntries(list, incoming, choices));
+}
+export function mergeEntries(list, incoming, choices = []) {
   const result = list.slice(),
     replaced = new Set();
   incoming.forEach((t, i) => {
     const existing = duplicate(list, t);
     if (choices[i] === "skip") return;
     if (existing && choices[i] === "replace") {
-      check(!replaced.has(existing), "Choose only one replacement per pose.");
+      check(!replaced.has(existing), "Choose only one replacement per entry.");
       replaced.add(existing);
       result[result.indexOf(existing)] = { ...t, id: existing.id };
     } else result.push({ ...t, id: crypto.randomUUID() });
   });
-  return validate(result);
+  return result;
 }
 
 // Compare and replace the complete bounded snapshot in one transaction.
 // Never acknowledge a request before commit, or overwrite a newer tab's changes.
 export function collection(previous, next, storage) {
+  return transact(previous, next, storage, {
+    database: "lfgg.pose-studio",
+    storeName: "poses",
+    encode,
+    decode,
+  });
+}
+export function transact(previous, next, storage, { database, storeName, encode, decode }) {
   return new Promise((resolve, reject) => {
-    const open = (storage ?? indexedDB).open("lfgg.pose-studio", 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("poses");
+    const open = (storage ?? indexedDB).open(database, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore(storeName);
     open.onerror = () => reject(open.error);
     open.onblocked = () => {
       open.onsuccess = () => open.result.close();
@@ -221,8 +244,8 @@ export function collection(previous, next, storage) {
     open.onsuccess = () => {
       const db = open.result;
       try {
-        const tx = db.transaction("poses", next ? "readwrite" : "readonly"),
-          store = tx.objectStore("poses"),
+        const tx = db.transaction(storeName, next ? "readwrite" : "readonly"),
+          store = tx.objectStore(storeName),
           read = store.get("library");
         let result;
         tx.onabort = () => reject(tx.error ?? Error("Library write interrupted."));
@@ -233,7 +256,7 @@ export function collection(previous, next, storage) {
             if (next) {
               check(
                 JSON.stringify(result) === JSON.stringify(previous),
-                "My poses changed in another tab. Reopen and retry.",
+                "Library changed in another tab. Reopen and retry.",
               );
               store.put(encode(next), "library");
               result = next;

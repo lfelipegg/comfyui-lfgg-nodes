@@ -88,7 +88,7 @@ components:
 Purpose: Define the durable interaction and visual rules for every LFGG node.
 Read when: Designing, implementing, or reviewing a registered node or its frontend UI.
 Source of truth: `README.md` defines node behavior; this file defines shared node UX and presentation.
-Last reviewed: 2026-10-30
+Last reviewed: 2026-12-12
 
 ## Overview
 
@@ -262,6 +262,15 @@ content rather than shrinking text or overlapping hit areas.
   and keyboard alternatives. Retain focus when rebuilding controls. Group each
   drag into one draft undo step. Inspecting a pose must preserve output framing
   until the user explicitly copies the view.
+- In Camera mode, name the selected output above the frame and keep the
+  recovery action visible. Use the aligned output rectangle without pose
+  handles. Reserve drags anywhere for orbit and pan. Separate lens zoom,
+  distance and background crop. Keep fields stable during gestures and
+  group a wheel burst or slider drag into one undo step. On narrow screens
+  keep the frame visible while adjusting the controls.
+- Show the destination scene when previewing a camera preset. Separate
+  immediate browser library writes from undoable draft edits. Keep follow
+  settings in workflow metadata and the applied view in executable inputs.
 - Reports are read-only, selectable, bounded, and monospace. Mark previous
   results stale while newer execution is pending.
 - Crop and video start compact. The shared strict-Boolean

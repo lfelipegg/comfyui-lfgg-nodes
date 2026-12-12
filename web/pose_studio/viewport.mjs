@@ -1,5 +1,5 @@
 import { pickSurface, project } from "./preview.mjs";
-import { orbit } from "./controls.mjs";
+import { orbit, pan } from "./camera.mjs";
 import {
   add,
   axes,
@@ -128,6 +128,7 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     ctx.clearRect(0, 0, canvas.width / scale, canvas.height / scale);
     handles = [];
     gizmos = [];
+    if (ui.tab === "Camera") return;
     const info = [];
     function gap(name, target) {
       const error = distance(b[name].point, target);
@@ -135,7 +136,9 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     }
     for (const [k, v] of Object.entries(p.pins)) info.push(label(k) + " pinned" + gap(k, v));
     for (const [k, v] of Object.entries(p.contacts))
-      info.push(label(k) + " follows " + label(v.joint) + gap(k, contactPoint(scene, v, model)));
+      info.push(
+        label(k) + " follows " + label(v.joint) + gap(k, contactPoint(scene, v, model)),
+      );
     for (const [side, v] of Object.entries(p.plants)) {
       const error = distance(sole(p, b, side), v.point);
       info.push(
@@ -210,7 +213,9 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
       }
       if (hot || (chosen && ui.tool === "Direct") || kind === "pole") {
         const title =
-          kind === "pole" ? "Bend" : label(key) + (pin ? " · pin" : constrained ? " · held" : "");
+          kind === "pole"
+            ? "Bend"
+            : label(key) + (pin ? " · pin" : constrained ? " · held" : "");
         text(
           title,
           clamp(x + r + 5, 4, canvas.clientWidth - ctx.measureText(title).width - 6),
@@ -267,7 +272,7 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     gizmo(b, sel);
   }
   function hit(x, y) {
-    if (ui.clean) return null;
+    if (ui.clean || ui.tab === "Camera") return null;
     const { person, scene, camera } = context();
     const surface = pickSurface(
       scene.figures,
@@ -322,11 +327,11 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     return { key, point: b[key].point, depth: surface.depth, person: surface.person };
   }
   canvas.onpointerdown = (e) => {
-    if (drag || e.button !== 0) return;
+    if (drag || e.button !== 0 || (ui.tab === "Camera" && ui.inspection)) return;
     canvas.focus({ preventScroll: true });
     const h = hit(e.offsetX, e.offsetY);
     const { person, scene, camera } = context();
-    if (ui.contact) {
+    if (ui.tab !== "Camera" && ui.contact) {
       if (h) {
         remember();
         const bone = skeleton(h.person, model)[h.key];
@@ -348,7 +353,12 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     if (h) ui.goal = null;
     if (h && h.kind !== "pole") ui.pick(h.person ?? person, h.key);
     const p = context().person;
-    const center = ui.inspection && ui.focus ? ui.focus : add(p.position, [0, p.height / 2, 0]);
+    const center =
+      ui.tab === "Camera"
+        ? ui.pivot()
+        : ui.inspection && ui.focus
+          ? ui.focus
+          : add(p.position, [0, p.height / 2, 0]);
     drag = {
       h,
       center,
@@ -392,6 +402,14 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     drag.changed = true;
     drag.x = e.clientX;
     drag.y = e.clientY;
+    if (ui.tab === "Camera") {
+      ui.motion("drag", (v) =>
+        e.shiftKey
+          ? pan(v, drag.center, dx, dy, canvas.clientHeight)
+          : orbit(v, drag.center, -dx * 0.32, -dy * 0.32),
+      );
+      return;
+    }
     let delta = rotate(camera.rotation, mul(e.altKey ? [0, 0, -dy] : [dx, -dy, 0], drag.units));
     if (!h) {
       const view = ui.inspect();
@@ -478,7 +496,9 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
       refresh();
     }
   };
-  canvas.onlostpointercapture = () => {
+  ui.endDrag = () => {
+    if (!drag) return;
+    if (canvas.hasPointerCapture(drag.id)) canvas.releasePointerCapture(drag.id);
     if (drag?.changed && drag.h && ui.tool !== "Rotate" && /(Foot|Ankle)$/.test(drag.h.key)) {
       const { scene, person } = context();
       plantNearby(scene, person, model);
@@ -487,10 +507,27 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     drag = null;
     hover = "";
     canvas.style.cursor = "grab";
-    rebuild();
+    return true;
+  };
+  canvas.onlostpointercapture = () => {
+    if (ui.endDrag()) rebuild();
   };
   canvas.onwheel = (e) => {
     e.preventDefault();
+    if (drag) return;
+    if (ui.tab === "Camera") {
+      if (!ui.inspection)
+        ui.motion(
+          "wheel",
+          (v) =>
+            (v.fov = clamp(
+              v.fov * Math.exp(e.deltaY * (e.deltaMode === 1 ? 0.03 : 0.001)),
+              5,
+              120,
+            )),
+        );
+      return;
+    }
     const view = ui.inspect();
     view.fov = clamp(view.fov * Math.exp(e.deltaY * 0.001), 5, 120);
     rebuild();

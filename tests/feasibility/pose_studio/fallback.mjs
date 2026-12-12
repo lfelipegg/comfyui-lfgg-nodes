@@ -39,7 +39,22 @@ try {
         await button("Add camera").click();
         await button("Side view").click();
         await button("Copy view to camera").click();
+        await button("Camera").click();
+        await button("Face").click();
+        await page.getByLabel("Follow", { exact: true }).selectOption("rotation");
+        await button("Save camera").click();
+        await page.getByLabel("Preset name").fill("Reload without library");
+        await button("Save to My cameras").click();
+        await button("My cameras").click();
+        await button("Use preset").click();
         await button("Apply").click();
+        await button("Edit camera").click();
+        await button("My cameras").click();
+        page.once("dialog", (d) => d.accept());
+        await button("Delete").click();
+        await page.getByText(/Use Save camera to keep your first shot/).waitFor();
+        await page.locator(".lfgg-cameras").getByRole("button", { name: "Back" }).click();
+        await button("Cancel").click();
         saved = await page.evaluate(() => {
           const node = app.graph.findNodesByType("LFGG_PoseStudio")[0];
           for (const slot of [2, 3]) {

@@ -1,5 +1,9 @@
+import { modes } from "./follow.mjs";
+import { anglesByName, targets } from "./framing.mjs";
+import { angles, dolly, orbit, orient, orientation, viewpoint } from "./camera.mjs";
 import { plant, heelLift, pose, sideOf, plantNearby, followContacts } from "./posing.mjs";
 import {
+  distance,
   euler,
   jointLabel,
   limits,
@@ -109,15 +113,6 @@ function preset(p, name) {
   }
 }
 
-export function orbit(camera, center, yaw, pitch = 0) {
-  const q = product(
-    ry(yaw),
-    product(camera.rotation, product(rx(pitch), conjugate(camera.rotation))),
-  );
-  camera.position = add(center, rotate(q, sub(camera.position, center)));
-  camera.rotation = product(q, camera.rotation);
-}
-
 export function inspect({
   panel,
   list,
@@ -162,8 +157,32 @@ export function inspect({
         rebuild();
       },
     );
+  const tabs = mode("Edit", ["Body", "Joint", "Hand", "Face", "Camera", "Background"], "tab");
+  const name = field("View name", c.name, (v) => change(() => (c.name = v)));
+  const copy = () =>
+    change(() => {
+      Object.assign(c, viewpoint(ui.inspection));
+      ui.focus = ui.inspection = null;
+    });
+  ui.syncView = null;
+  if (ui.tab === "Camera") {
+    list.append(name);
+    panel.replaceChildren(tabs);
+    if (ui.inspection) {
+      panel.append(
+        element("strong", "Keep this inspection?"),
+        element("p", "Apply keeps the output unchanged unless you use this view."),
+        button("Use this view", copy),
+        button("Return to " + c.name, () => {
+          ui.focus = ui.inspection = null;
+          rebuild();
+        }),
+      );
+    } else cameraControls(panel, list, c, ui);
+    return;
+  }
   const center = add(p.position, [0, p.height * 0.5, 0]);
-  const cameraChange = (fn) => (ui.inspection ? (fn(), rebuild()) : change(fn));
+
   const navigate = (fn) => {
     ui.focus = null;
     ui.inspection ??= structuredClone(c);
@@ -171,7 +190,7 @@ export function inspect({
     rebuild();
   };
   list.append(
-    field("View name", c.name, (v) => change(() => (c.name = v))),
+    name,
     line(
       button("Side view", () => navigate((v) => orbit(v, center, 90))),
       button("Front view", () =>
@@ -187,19 +206,17 @@ export function inspect({
       rebuild();
     }),
   );
-  if (ui.inspection)
-    list.append(
-      button("Copy view to camera", () =>
-        change(() => {
-          const { position, rotation, fov } = structuredClone(ui.inspection);
-          Object.assign(c, { position, rotation, fov });
-          ui.inspection = null;
-        }),
-      ),
-    );
+  if (ui.inspection) list.append(button("Copy view to camera", copy));
   list.append(
     element("strong", "Framing"),
-    number("Vertical FOV", view, "fov", 5, 120, cameraChange, 1),
+    field(
+      "Vertical FOV",
+      view.fov,
+      (v) => navigate((inspection) => (inspection.fov = v)),
+      5,
+      120,
+      1,
+    ),
     select(
       "Backdrop",
       ["light", "gray", "dark"].map((v) => [v, v]),
@@ -255,7 +272,7 @@ export function inspect({
   );
   panel.replaceChildren(
     field("Name", p.name, (v) => change(() => (p.name = v))),
-    mode("Edit", ["Body", "Joint", "Hand", "Face", "Camera", "Background"], "tab"),
+    tabs,
   );
   if (ui.tab === "Body") {
     panel.append(element("strong", "Pose"));
@@ -480,28 +497,6 @@ export function inspect({
           bodyChange(() => mirrorPose(p, sideOf(ui.joint))),
         ),
       );
-  } else if (ui.tab === "Camera") {
-    vector(
-      panel,
-      ui.inspection ? "Inspection view" : "Camera position",
-      view.position,
-      cameraChange,
-    );
-    for (const [i, name] of ["Pitch", "Orbit", "Roll"].entries()) {
-      panel.append(
-        line(
-          element("span", name),
-          ...[-5, 5].map((d) =>
-            button(d + "°", () =>
-              cameraChange(() => {
-                if (i < 2) orbit(view, center, i ? d : 0, i ? 0 : d);
-                else view.rotation = product(view.rotation, axisAngle(axes[2], radians(d)));
-              }),
-            ),
-          ),
-        ),
-      );
-    }
   } else if (ui.tab === "Background") {
     const crop = c.background;
     panel.append(
@@ -625,4 +620,149 @@ function handFields(panel, p, ui, mode, update) {
   );
   rotationFields(panel, p, key + ui.segment, update);
   return key + "Tip";
+}
+
+function cameraControls(panel, list, c, ui) {
+  const sync = [];
+  const target = ui.shot.target,
+    subject = ui.subject;
+  const choose = (kind, id = subject.id, joint = target?.joint ?? ui.joint) =>
+    kind === "all" ? { kind } : { kind, id, ...(kind === "joint" ? { joint } : {}) };
+  const kind = target?.kind ?? "figure";
+  const group = element("div");
+  group.className = "lfgg-shot-grid";
+  for (const [k, name] of Object.entries(targets)) {
+    if (k === "all") continue;
+    const action = button(name, () => ui.target(choose(k), true));
+    action.setAttribute("aria-pressed", String(k === target?.kind));
+    group.append(action);
+  }
+  list.append(
+    element("strong", "Frame subject"),
+    select("Subject", ui.subjects, subject.id, (id) =>
+      ui.target(choose(kind === "all" ? "figure" : kind, id)),
+    ),
+    select(
+      "Joint",
+      ui.joints.map((k) => [k, jointLabel(k)]),
+      target?.joint ?? ui.joint,
+      (k) => ui.target(choose("joint", subject.id, k)),
+    ),
+    group,
+    button("Reframe", () => ui.target(choose(kind), true)),
+  );
+  const anglesGrid = element("div");
+  anglesGrid.className = "lfgg-shot-grid";
+  for (const name of Object.keys(anglesByName))
+    anglesGrid.append(button(name, () => ui.angle(name)));
+  list.append(element("strong", "Angle"), anglesGrid);
+  panel.append(
+    element(
+      "strong",
+      target
+        ? (target.joint ? jointLabel(target.joint) : targets[kind]) +
+            (target.id ? " · " + subject.name : "")
+        : "Subject removed. Retarget or frame all.",
+    ),
+  );
+  const retarget = select("Retarget", Object.entries(targets), target?.kind ?? "", (k) =>
+    ui.target(choose(k)),
+  );
+  retarget.title = "Move the orbit pivot without moving the camera";
+  panel.append(retarget, element("p", "Retarget changes the pivot only."));
+  if (target)
+    panel.append(
+      select(
+        "Follow",
+        Object.entries(modes).filter(([v]) => kind !== "all" || v !== "rotation"),
+        ui.shot.follow,
+        ui.follow,
+      ),
+    );
+  function control(label, read, write, min, max, step, range) {
+    const row = field(
+      label,
+      read(),
+      (value) => ui.motion(null, (v) => write(v, value)),
+      min,
+      max,
+      step,
+    );
+    const input = row.lastElementChild;
+    const commit = input.onchange;
+    input.onchange = () => {
+      commit();
+      input.value = +read().toFixed(5);
+    };
+    sync.push(() => {
+      if (document.activeElement !== input) input.value = +read().toFixed(5);
+    });
+    panel.append(row);
+    if (!range) return;
+    const slider = element("input");
+    Object.assign(slider, { type: "range", min, max, step });
+    slider.setAttribute("aria-label", range);
+    if (range === "Lens zoom") slider.dir = "rtl";
+    slider.oninput = () => ui.motion(slider, (v) => write(v, slider.valueAsNumber));
+    slider.onchange = slider.onlostpointercapture = slider.onblur = () => ui.finish(slider);
+    sync.push(() => (slider.value = read()));
+    panel.append(slider);
+  }
+  panel.append(element("strong", "Lens zoom"));
+  control(
+    "Vertical FOV (°)",
+    () => c.fov,
+    (v, n) => (v.fov = n),
+    5,
+    120,
+    0.1,
+    "Lens zoom",
+  );
+  const meters = () => distance(c.position, ui.pivot());
+  panel.append(element("strong", "Perspective"));
+  control(
+    "Distance (m)",
+    meters,
+    (v, n) => dolly(v, ui.pivot(), n),
+    0.02,
+    350,
+    0.001,
+    "Camera distance",
+  );
+  // Keep the slider useful for close work. The numeric input spans the whole scene.
+  const range = panel.lastElementChild;
+  sync.push(() => {
+    if (document.activeElement !== range) {
+      range.max = Math.max(1, meters() * 2);
+      range.value = meters();
+    }
+  });
+  panel.append(element("strong", "Rotation"));
+  ["Pitch", "Orbit", "Roll"].forEach((label, i) => {
+    const limit = i === 0 ? 90 : 180;
+    control(
+      label + " (°)",
+      () => angles(c.rotation)[i],
+      (v, n) => {
+        const a = angles(v.rotation);
+        a[i] = n;
+        orient(v, ui.pivot(), orientation(...a));
+      },
+      -limit,
+      limit,
+      1,
+    );
+  });
+  panel.append(element("strong", "Camera position"));
+  for (const [i, k] of ["X", "Y", "Z"].entries())
+    control(
+      k + " (m)",
+      () => c.position[i],
+      (v, n) => (v.position[i] = n),
+      -100,
+      100,
+      0.01,
+    );
+  panel.append(button("Background crop", () => ui.backgroundTab()));
+  ui.syncView = () => sync.forEach((fn) => fn());
 }

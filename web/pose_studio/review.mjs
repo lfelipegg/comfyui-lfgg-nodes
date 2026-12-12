@@ -1,9 +1,10 @@
+import { orbit } from "./camera.mjs";
 import { decodeStill, estimate, validateSet, solveGroup } from "./capture.mjs";
 import { parseCapture } from "./reconstruction.mjs";
 import { mergeFigures, observed, midpoint, distance } from "./fit.mjs";
 import { skeleton, add } from "./rig.mjs";
 import { draw, dispose } from "./preview.mjs";
-import { button, element, line, orbit, select } from "./controls.mjs";
+import { button, element, line, select } from "./controls.mjs";
 
 function picker(name, accept, multiple = true) {
   const row = element("label", name),
@@ -142,7 +143,8 @@ export function review(parent, draft, model, metadata, accept) {
       if (views) {
         for (const [index, file] of files.entries()) {
           const image = await decodeStill(file);
-          const valid = image.width === views[index].width && image.height === views[index].height;
+          const valid =
+            image.width === views[index].width && image.height === views[index].height;
           image.close();
           signal.throwIfAborted();
           if (!valid) throw Error("Calibration dimensions differ from oriented pixels.");
@@ -278,7 +280,11 @@ export function review(parent, draft, model, metadata, accept) {
       .reduce(add)
       .map((v) => v / figures.length);
     const radius = Math.max(...figures.map((f) => distance(f.position, center) + 0.5));
-    const front = { position: add(center, [0, 0, radius * 3]), rotation: [0, 0, 0, 1], fov: 45 };
+    const front = {
+      position: add(center, [0, 0, radius * 3]),
+      rotation: [0, 0, 0, 1],
+      fov: 45,
+    };
     const view = structuredClone(camera ?? front);
     if (side) orbit(view, center, 90);
     render.width = 900;
@@ -396,10 +402,12 @@ export function review(parent, draft, model, metadata, accept) {
               String(matches[i][k] ?? ""),
               (value) => {
                 const next = value === "" ? null : Number(value);
-                if (next !== null) for (const row of matches) if (row[k] === next) row[k] = null;
+                if (next !== null)
+                  for (const row of matches) if (row[k] === next) row[k] = null;
                 matches[i][k] = next;
                 if (next !== null)
-                  for (const p of Object.values(observed(results[k].people[next]))) p.edited = true;
+                  for (const p of Object.values(observed(results[k].people[next])))
+                    p.edited = true;
                 retry();
               },
             ),

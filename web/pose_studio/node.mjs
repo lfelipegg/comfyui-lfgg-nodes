@@ -84,7 +84,8 @@ function apply(node, app, previous, next, metadata) {
   app.canvas.emitBeforeChange();
   graph.beforeChange(node);
   try {
-    for (let i = old.length - 1; i >= 0; i--) if (!ids.includes(old[i])) node.removeOutput(i + 2);
+    for (let i = old.length - 1; i >= 0; i--)
+      if (!ids.includes(old[i])) node.removeOutput(i + 2);
     slots(node, next);
     for (const { key, target, slot, id } of links) {
       const index = ids.indexOf(id) + 2;
@@ -104,6 +105,7 @@ function apply(node, app, previous, next, metadata) {
     }
     input(node, "scene").value = text;
     input(node, "camera_layout").value = order;
+    node.properties.lfggCameraShots = structuredClone(metadata.shots);
     if (metadata.measurements.length) node.properties.lfggMeasurements = metadata.measurements;
     else delete node.properties.lfggMeasurements;
     if (metadata.label) node.properties.lfggCaptureLabel = metadata.label;
@@ -134,14 +136,21 @@ export function install(node, app) {
     document.head.append(style);
   }
   const select = document.createElement("select");
+  const compose = document.createElement("button");
+  compose.textContent = "Edit camera";
+  compose.title = "Edit the selected output camera";
+  select.setAttribute("aria-label", "Preview camera");
   heading.append(select);
+  const actions = document.createElement("div");
+  actions.className = "lfgg-preview-actions";
+  actions.append(heading, compose);
   const open = document.createElement("button");
   open.textContent = "Edit scene";
   const canvas = document.createElement("canvas");
   canvas.setAttribute("aria-label", "Applied pose");
   const status = document.createElement("div");
   status.setAttribute("role", "status");
-  root.append(heading, canvas, open, status);
+  root.append(actions, canvas, open, status);
   const widget = node.addDOMWidget("lfgg_pose_preview", "lfgg_pose_preview", root, {
     serialize: false,
     getMinHeight: () => 304,
@@ -157,25 +166,24 @@ export function install(node, app) {
   const signature = () =>
     JSON.stringify(node.widgets.filter((w) => w !== widget).map((w) => w.value)) +
     JSON.stringify(node.inputs?.map((i) => i.link));
-  function refresh() {
+  const unresolvedSize = () =>
+    [
+      "aspect_ratio",
+      "long_side",
+      "divisible_by",
+      "custom_ratio_width",
+      "custom_ratio_height",
+    ].some((key) => linked(node, key));
+  function refresh(selectedId) {
     if (disposed) return;
     const unresolved = locked();
-    open.disabled = select.disabled = unresolved || !ready;
+    compose.disabled = open.disabled = select.disabled = unresolved || !ready;
     status.textContent = unresolved
       ? "Linked scene or layout unresolved. Disconnect to edit."
       : linked(node, "background")
         ? "Run to see the composite in Preview Image"
         : "";
-    if (
-      !unresolved &&
-      [
-        "aspect_ratio",
-        "long_side",
-        "divisible_by",
-        "custom_ratio_width",
-        "custom_ratio_height",
-      ].some((key) => linked(node, key))
-    )
+    if (!unresolved && unresolvedSize())
       status.textContent = "Linked size unresolved. Framing uses the last local dimensions.";
     try {
       if (unresolved) {
@@ -188,9 +196,11 @@ export function install(node, app) {
           node.removeOutput(node.outputs.length - 1);
         slots(node, scene);
       }
-      const selected = select.value;
+      const selected = typeof selectedId === "string" ? selectedId : select.value;
       select.replaceChildren(...scene.cameras.map((c) => new Option(c.name, c.id)));
-      select.value = scene.cameras.some((c) => c.id === selected) ? selected : scene.cameras[0].id;
+      select.value = scene.cameras.some((c) => c.id === selected)
+        ? selected
+        : scene.cameras[0].id;
       if (!ready) return;
       const ratio = aspect(node);
       canvas.width = Math.max(1, Math.round(480 * Math.min(ratio, 1)));
@@ -210,14 +220,15 @@ export function install(node, app) {
   }
   function fail(error) {
     canvas.hidden = true;
-    open.disabled = true;
+    compose.disabled = open.disabled = true;
     status.textContent = error.message;
     setWidgetHidden(node, sceneWidget, false);
     setWidgetHidden(node, layoutWidget, false);
   }
   select.onchange = refresh;
-  installed.set(node, { root, open });
-  open.onclick = () => {
+  installed.set(node, { root, open, compose });
+  open.onclick = compose.onclick = (event) => {
+    const composing = event.currentTarget === compose;
     // Nodes 2.0 can retain the previous DOM widget when Undo replaces a node.
     // Resolve the current owner only on open. Never redirect an existing draft.
     if (disposed) {
@@ -225,7 +236,7 @@ export function install(node, app) {
       const active = live && installed.get(live);
       if (active && active.root !== root) {
         root.replaceWith(active.root);
-        active.open.click();
+        (composing ? active.compose : active.open).click();
       }
       return;
     }
@@ -239,14 +250,19 @@ export function install(node, app) {
         aspect(node),
         select.value,
         linked(node, "background"),
-        (next, metadata) => {
+        (next, metadata, selected) => {
           if (disposed || !node.graph || locked() || token !== signature())
             throw Error("The node changed. Cancel and reopen the editor.");
           apply(node, app, before, next, metadata);
-          refresh();
+          refresh(selected);
         },
         typeof label === "string" && /^[\p{L}\p{N} _-]{1,40}$/u.test(label) ? label : "",
         node.properties.lfggMeasurements,
+        {
+          compose: composing,
+          unresolved: unresolvedSize(),
+          shots: node.properties.lfggCameraShots,
+        },
       );
     } catch (e) {
       status.textContent = e.message;
@@ -301,7 +317,7 @@ export function install(node, app) {
   } catch (error) {
     fail(error);
   }
-  open.disabled = true;
+  compose.disabled = open.disabled = true;
   profiles()
     .then(() => {
       ready = true;

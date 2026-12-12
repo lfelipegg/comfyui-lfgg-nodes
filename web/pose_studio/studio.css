@@ -262,3 +262,135 @@
     overflow: visible;
   }
 }
+.lfgg-pose select {
+  min-width: 0;
+}
+.lfgg-studio .lfgg-view-title {
+  overflow-wrap: anywhere;
+}
+.lfgg-composing :is(aside, section) > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lfgg-composing input[type="range"] {
+  width: 100%;
+  min-height: 32px;
+  cursor: pointer;
+}
+.lfgg-composing :is(p, summary) {
+  margin: 0;
+  line-height: 1.4;
+}
+.lfgg-composing :is(button, select, input) {
+  min-height: 32px;
+  min-width: 0;
+}
+.lfgg-composing :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+@media (max-width: 900px) {
+  .lfgg-composing .lfgg-view-title {
+    flex-basis: 100%;
+  }
+}
+.lfgg-studio .lfgg-shot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.lfgg-studio .lfgg-shot-grid button {
+  white-space: normal;
+  padding: 4px;
+  line-height: 1.25;
+}
+.lfgg-studio .lfgg-shot-grid button:last-child:nth-child(odd) {
+  grid-column: span 2;
+}
+.lfgg-studio [hidden] {
+  display: none;
+}
+.lfgg-cameras .lfgg-library-main {
+  grid-template-columns: minmax(280px, 32%) minmax(0, 1fr);
+}
+.lfgg-cameras .lfgg-frame {
+  width: 100%;
+  margin: auto;
+  background: #111;
+}
+.lfgg-cameras .lfgg-line input[type="checkbox"] {
+  flex: 0 0 20px;
+}
+.lfgg-cameras :is(button, label, strong) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.lfgg-cameras .lfgg-line {
+  padding: 4px;
+}
+@media (max-width: 840px) {
+  .lfgg-cameras .lfgg-library-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lfgg-cameras section:first-child {
+    max-height: 40vh;
+    overflow: auto;
+  }
+}
+.lfgg-pose .lfgg-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.lfgg-pose .lfgg-preview-actions label {
+  flex: 1;
+  min-width: 84px;
+}
+.lfgg-pose .lfgg-preview-actions select {
+  min-width: min(88px, 100%);
+}
+.lfgg-studio.lfgg-composing {
+  font-size: 14px;
+  line-height: 1.35;
+}
+.lfgg-composing .lfgg-workspace {
+  grid-template-columns: 240px minmax(0, 1fr) 272px;
+}
+.lfgg-composing .lfgg-shot-grid button {
+  min-height: 34px;
+}
+.lfgg-composing :is(aside, section) > strong:not(:first-child) {
+  margin-top: 4px;
+}
+.lfgg-composing footer [role="status"] {
+  color: var(--lfgg-text);
+}
+.lfgg-composing .lfgg-frame {
+  overflow: hidden;
+}
+@media (max-width: 900px) {
+  .lfgg-composing .lfgg-workspace {
+    --lfgg-frame-height: min(34vh, 300px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--lfgg-frame-height) auto auto;
+    scroll-padding-top: calc(var(--lfgg-frame-height) + 8px);
+  }
+  .lfgg-composing .lfgg-stage {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  .lfgg-composing .lfgg-shot-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .lfgg-composing .lfgg-shot-grid button:last-child:nth-child(odd) {
+    grid-column: auto;
+  }
+}
+.lfgg-composing aside > .lfgg-line {
+  align-items: stretch;
+}
+.lfgg-composing aside > .lfgg-line button {
+  padding-inline: 4px;
+}

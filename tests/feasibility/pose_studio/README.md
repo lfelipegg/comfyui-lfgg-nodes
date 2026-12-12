@@ -81,11 +81,20 @@ requests. They write local diagnostic screenshots.
   `PYTHONPATH="$REPO" python articulation_compare.py` with Torch to check
   vertex coordinates, silhouettes and pixel differences. Inspect each view
   as well. Both renderers can reproduce the same anatomical defect.
+- Run `node cameras.mjs 8291 8292` then `python camera_compare.py 8291 8292`
+  for both frontend modes, light and dark, keyboard and mouse edits, narrow
+  layout, personal storage, JSON downloads, follow, reload and wired outputs.
+  The probe uses loopback graph, prompt, history and preview requests and
+  writes screenshots and PNGs locally. The comparator checks Front pixel
+  identity, portrait, square hand and oblique landscape previews against the
+  queued CPU images, and a separate connected background composite. Review
+  the screenshots as well. Use fresh disposable profiles and graphs.
 - Run `node studio.mjs 8291 8292` for real handle drags, undo, cancellation,
   applied camera edits, loaded wires, labels, prompt origins and fan-out.
 - Run `node fallback.mjs 8291 8292` to queue while editing and compare two
   output pixel digests after reload with the extension disabled. It also
-  checks clone independence and forced graphics loss.
+  checks clone independence and forced graphics loss. The applied shot has
+  camera follow enabled and its personal preset is deleted before reload.
 - Run `node preview.mjs "$REPO"` to serve pack modules from memory in a
   browser and save four synthetic scene JSON files and reference PNGs.
   Run `PYTHONPATH="$REPO" python compare.py` with Torch available in the

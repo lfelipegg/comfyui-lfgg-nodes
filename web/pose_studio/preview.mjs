@@ -5,7 +5,8 @@ const resources = new WeakMap();
 const cache = new WeakMap();
 export function geometry(person, model, thumbnail = false) {
   const key = JSON.stringify([thumbnail, person]);
-  if (cache.get(person)?.key !== key) cache.set(person, { key, ...mesh(person, model, thumbnail) });
+  if (cache.get(person)?.key !== key)
+    cache.set(person, { key, ...mesh(person, model, thumbnail) });
   return cache.get(person);
 }
 
@@ -58,7 +59,10 @@ export function pickSurface(figures, model, camera, x, y, width, height) {
     depth,
     point: add(
       camera.position,
-      rotate(camera.rotation, mul([(x - width / 2) * scale, (height / 2 - y) * scale, -1], depth)),
+      rotate(
+        camera.rotation,
+        mul([(x - width / 2) * scale, (height / 2 - y) * scale, -1], depth),
+      ),
     ),
   };
 }
@@ -120,7 +124,8 @@ function initialize(canvas) {
     }`,
   );
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+    throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   gl.enable(gl.DEPTH_TEST);
   for (let i = 0; i < 3; i++) gl.enableVertexAttribArray(i);
@@ -167,4 +172,16 @@ export function draw(canvas, scene, camera, model, transparent = false, thumbnai
       gl.vertexAttribPointer(j, j === 2 ? 1 : 3, gl.FLOAT, false, 28, j * 12);
     gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
   }
+}
+
+// A local guide illustrates only the crop. The connected IMAGE stays on the server.
+export function drawGuide(canvas, guide, crop) {
+  const { width: w, height: h } = canvas,
+    ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, w, h);
+  if (!guide) return;
+  const scale = Math.max(w / guide.width, h / guide.height) * crop.zoom;
+  const gw = guide.width * scale,
+    gh = guide.height * scale;
+  ctx.drawImage(guide, (w - gw) * crop.x, (h - gh) * crop.y, gw, gh);
 }

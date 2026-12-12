@@ -13,7 +13,9 @@ import {
 
 function fingerRows(digit, bones) {
   const radius = [11, 9, 9, 8.5, 7.5][digits.indexOf(digit)];
-  const sizes = [0.35, 1.16, 1.04, 1, 0.99, 0.89, 0.87, 0.88, 0.8, 0.78, 0.72, 0.59, 0.39, 0.04];
+  const sizes = [
+    0.35, 1.16, 1.04, 1, 0.99, 0.89, 0.87, 0.88, 0.8, 0.78, 0.72, 0.59, 0.39, 0.04,
+  ];
   return [-0.18, 0, 0.4, 0.87, 1, 1.36, 1.85, 2, 2.5, 2.82, 2.94, 3.04, 3.1, 3.13]
     .map((t, i) => {
       const j = clamp(Math.floor(t), 0, 2);
@@ -132,7 +134,8 @@ function sectionRows(person, part, model, sign) {
 
 export function mesh(person, model, thumbnail = false) {
   const bones = skeleton(person, model);
-  const surfaces = {};
+  const surfaces = {},
+    regionsByPart = { face: [], waist: [], left: [], right: [] };
   const data = [],
     indices = [];
   const scale = person.height / 1760;
@@ -203,6 +206,17 @@ export function mesh(person, model, thumbnail = false) {
           result = add(pivot, rotate(q, sub(result, pivot)));
         }
         const world = transform("root", result);
+        if (!thumbnail) {
+          const sideKey = sign === 1 ? "left" : "right";
+          const hand = digits.includes(part) || (part === "arm" && y <= 806);
+          if (hand) regionsByPart[sideKey].push(data.length);
+          if (part === "head") regionsByPart.face.push(data.length);
+          if (
+            part === "head" ||
+            (part !== "leg" && (part === "torso" ? y >= 970 : result[1] >= 970))
+          )
+            regionsByPart.waist.push(data.length);
+        }
         const key = regions[i];
         if (key) surfaces[key] = Math.min(surfaces[key] ?? Infinity, world[1]);
         return world;
@@ -211,7 +225,11 @@ export function mesh(person, model, thumbnail = false) {
   }
   if (!thumbnail)
     details(person, bones.head, (r, n, c, v) =>
-      section(r, n, c, (i, a) => transform("head", v(i, a))),
+      section(r, n, c, (i, a) => {
+        regionsByPart.face.push(data.length);
+        regionsByPart.waist.push(data.length);
+        return transform("head", v(i, a));
+      }),
     );
   for (let i = 0; i < indices.length; i += 3) {
     const a = indices[i] * 7,
@@ -235,5 +253,10 @@ export function mesh(person, model, thumbnail = false) {
     data[i + 4] = y;
     data[i + 5] = z;
   }
-  return { surfaces, data: new Float32Array(data), indices: new Uint16Array(indices) };
+  return {
+    surfaces,
+    regionsByPart,
+    data: new Float32Array(data),
+    indices: new Uint16Array(indices),
+  };
 }

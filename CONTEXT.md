@@ -270,6 +270,40 @@ A saved viewpoint and framing for a pose reference image. A pose scene can
 have several output cameras.
 _Avoid_: Capture view
 
+**Camera mode**:
+The editing mode for composing a pose reference image by adjusting one
+output camera while the figures stay in place.
+_Avoid_: Inspection view
+
+**Framing target**:
+The group, figure or body part chosen as the subject of a view. The
+camera orbits around this subject even when it sits off center.
+_Avoid_: Gaze target, pin
+
+**Camera follow**:
+An optional link that moves an output camera with its framing target as
+the pose scene changes. It can follow position alone or both position
+and rotation.
+_Avoid_: Pin, surface contact
+
+**Camera preset**:
+A reusable composition for an output camera, including its angle, field
+of view, framing and background crop.
+_Avoid_: Pose template, output camera
+
+**Subject-relative preset**:
+A camera preset that recreates a composition around the chosen framing
+target, adapting to its size and the output aspect ratio. It carries the
+artist's choice of camera follow.
+
+**Exact preset**:
+A camera preset that restores the same viewpoint in scene coordinates
+with camera follow off.
+
+**My cameras**:
+The personal collection of camera presets an artist can reuse across
+workflows, back up and share.
+
 **Inspection view**:
 A temporary viewpoint for examining and editing the scene without changing
 any output camera.

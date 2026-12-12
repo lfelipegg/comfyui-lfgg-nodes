@@ -138,6 +138,21 @@ bend handle, plant feet or link a hand to another surface. **Focus** and
 orbit inspect the pose without changing any of the eight output views.
 **Copy view to camera** saves the framing in the draft.
 
+For a second shot, **Add camera** and choose **Camera** in the editor.
+You can also select a preview on the node and choose **Edit camera**.
+Drag anywhere to orbit, Shift-drag to pan and scroll to zoom the lens.
+**Distance** changes perspective. Frame a figure, waist, face, hand or
+joint, choose an angle, then **Apply** to preview that output. **Frame
+all** recovers a lost view. The output rectangle uses local aligned
+dimensions until linked sizing values resolve at execution.
+
+**Follow** starts off. Track position alone or turn with a subject.
+The workflow remembers targets and locks by camera ID. The editor solves
+them when you pose. API clients and the CPU renderer use the applied
+transforms directly. **Save camera** keeps a subject-relative or exact
+shot and its background crop in **My cameras**. Preview it on another
+figure before **Use preset**. Library changes survive scene Cancel.
+
 **Body → Browse poses** opens 224 solo poses, 80 pairs, 24 arrangements
 each for three through six figures and 48 partial gestures. Search for
 `collection 2` to see the 224 newest templates. Assign
@@ -621,8 +636,10 @@ File pickers read local guides, captures (up to eight views, 32 MiB and
 the optional 41.4 MB toolkit. The browser checks SHA-256 before importing
 the runtime. Capture files, calibration and raw detections stay local.
 Applied poses, optional labels and derived status are workflow data.
-**My poses** uses IndexedDB in the current browser profile and origin.
-Only explicit JSON downloads write backup files. Import reads a selected
+**My poses** and **My cameras** use separate IndexedDB libraries in the
+current browser profile and origin. Camera JSON backups contain at most
+512 presets and 512 KiB of UTF-8 text. They exclude images and figure IDs.
+Only explicit JSON downloads write backup files. Pose import reads a selected
 UTF-8 backup up to 16 MiB, 512 poses and 256 KiB per pose. No library data
 is uploaded. The node adds no backend routes or server file writes.
 The optional background is
