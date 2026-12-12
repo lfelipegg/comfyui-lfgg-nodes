@@ -58,28 +58,52 @@ export function skeleton(person, model) {
     const rotation = product(base.rotation, person.joints[name] ?? identity);
     bones[name] = { rest, point, rotation, parent };
   }
-  joint("spine", "root", [0, 985, 0]);
-  joint("chest", "spine", [0, 1180, 0]);
-  joint("neck", "chest", [0, 1450, -10]);
-  joint("head", "neck", [0, 1540, 0]);
+  const pivots = model.pivots;
+  for (const name of ["pelvis", "spine", "chest", "upperChest", "neck", "head"]) {
+    const [parent, ...rest] = pivots[name];
+    joint(name, parent, rest);
+  }
   for (const side of sides) {
     const sign = side === "left" ? 1 : -1;
     const armX = (x) => sign * (x + 195 * (person.shoulders - 1));
-    const legX = (x) => sign * (x + 92 * (person.hips - 1));
     const arm = proportions(person, side, true),
       leg = proportions(person, side, false);
-    joint(side + "Shoulder", "chest", [armX(195), 1365, -5]);
-    joint(side + "Elbow", side + "Shoulder", arm([armX(250), 1072, -14]));
-    joint(side + "Wrist", side + "Elbow", arm([armX(271), 805, 47]));
-    joint(side + "Hip", "root", [legX(92), 905, 0]);
-    joint(side + "Knee", side + "Hip", leg([legX(108), 490, 14]));
-    joint(side + "Ankle", side + "Knee", leg([legX(126), 85, 0]));
+    for (const name of [
+      "Clavicle",
+      "Shoulder",
+      "Elbow",
+      "Wrist",
+      "Hand",
+      "Hip",
+      "Knee",
+      "Ankle",
+      "Foot",
+      "Toes",
+      "ToeTip",
+      "Heel",
+    ]) {
+      const [parent, x, y, z] = pivots[name];
+      const upper = ["Clavicle", "Shoulder", "Elbow", "Wrist", "Hand"].includes(name);
+      const px =
+        name === "Clavicle"
+          ? sign * x * person.shoulders
+          : upper
+            ? armX(x)
+            : sign * (x + 92 * (person.hips - 1));
+      const rest = [px, y, z];
+      const sceneParent = parent === "upperChest" || parent === "pelvis" ? parent : side + parent;
+      joint(
+        side + name,
+        sceneParent,
+        name === "Clavicle" ? rest : (upper ? arm : leg)(rest, y < (upper ? 805 : 85)),
+      );
+    }
     for (const digit of digits) {
       for (const [i, x, y, z] of model[digit]) {
         const key = side + digit;
         joint(
           key + (i === 3 ? "Tip" : i + 1),
-          i === 0 ? side + "Wrist" : key + i,
+          i === 0 ? side + "Hand" : key + i,
           arm([armX(x), y, z], true),
         );
       }
@@ -104,29 +128,59 @@ export function aim(person, bones, name, child, goal) {
   person.joints[name] = product(conjugate(bones[pivot.parent].rotation), world);
 }
 
-function limb(person, model, end, goal, pole) {
-  const bones = skeleton(person, model);
-  const middle = bones[end].parent;
-  const start = bones[middle].parent;
-  const a = bones[start].point,
-    b = bones[middle].point,
-    c = bones[end].point;
-  const upper = Math.hypot(...sub(b, a)),
-    lower = Math.hypot(...sub(c, b));
-  const ray = sub(goal, a);
-  const d = clamp(Math.hypot(...ray), Math.abs(upper - lower) + 1e-7, upper + lower - 1e-7);
-  const dir = Math.hypot(...ray) > 1e-7 ? unit(ray) : [0, -1, 0];
-  const along = (upper * upper - lower * lower + d * d) / (2 * d);
-  const radius = Math.sqrt(Math.max(0, upper * upper - along * along));
-  const bend = pole ?? rotate(person.rotation, [0, 0, end.endsWith("Ankle") ? 1 : -1]);
-  const normal = sub(bend, mul(dir, dot(bend, dir)));
-  const perpendicular =
-    Math.hypot(...normal) > 1e-6
-      ? unit(normal)
-      : unit(cross(dir, Math.abs(dir[0]) > 0.8 ? [0, 1, 0] : [1, 0, 0]));
-  const elbow = add(a, add(mul(dir, along), mul(perpendicular, radius)));
-  aim(person, bones, start, middle, elbow);
-  aim(person, skeleton(person, model), middle, end, add(a, mul(dir, d)));
+export const axes = [
+  [1, 0, 0],
+  [0, 1, 0],
+  [0, 0, 1],
+];
+export const rad = (d) => (d * Math.PI) / 180;
+export const distance = (a, b) => Math.hypot(...sub(a, b));
+const plane = (v, n) => sub(v, mul(n, dot(v, n)));
+export function localRotation(bones, key, q) {
+  return product(conjugate(bones[bones[key].parent].rotation), q);
+}
+
+// Choose a hinge angle in the limb's rest frame, then swing the entire pair
+// to the target. Transport the old bend plane across the drag to avoid flips.
+function limb(p, model, end, goal, pole) {
+  const bones = skeleton(p, model),
+    mid = bones[end].parent,
+    start = bones[mid].parent;
+  const a = bones[start],
+    b = bones[mid],
+    c = bones[end],
+    leg = end.endsWith("Ankle");
+  if (!pole && distance(c.point, goal) < 1e-7) return;
+  const u = sub(b.rest, a.rest),
+    v = sub(c.rest, b.rest);
+  const ray = sub(goal, a.point),
+    d = (Math.hypot(...ray) * 1760) / p.height;
+  const dir = d > 1e-5 ? unit(ray) : unit(sub(c.point, a.point));
+  const cosine =
+    ((d * d - dot(u, u) - dot(v, v)) / 2 - u[0] * v[0]) /
+    (Math.hypot(u[1], u[2]) * Math.hypot(v[1], v[2]));
+  const rest = Math.atan2(cross(u, v)[0], u[1] * v[1] + u[2] * v[2]);
+  const angle = (leg ? 1 : -1) * Math.acos(clamp(cosine, -1, 1)) - rest;
+  const maximum = rad(p.overrides.includes(mid) ? 180 : 155);
+  const hinge = axisAngle(axes[0], clamp(angle, leg ? 0 : -maximum, leg ? maximum : rad(14)));
+  const span = add(u, rotate(hinge, v));
+  const swing = product(align(rotate(a.rotation, span), dir), a.rotation);
+  const old = unit(sub(c.point, a.point));
+  const previous = rotate(align(old, dir), plane(sub(b.point, a.point), old));
+  const preferred =
+    pole ?? (Math.hypot(...previous) > 1e-5 ? previous : rotate(p.rotation, [0, 0, leg ? 1 : -1]));
+  const bend = plane(preferred, dir),
+    actual = plane(rotate(swing, u), dir);
+  const twist =
+    Math.hypot(...bend) > 1e-8 && Math.hypot(...actual) > 1e-8
+      ? Math.atan2(dot(dir, cross(actual, bend)), dot(actual, bend))
+      : 0;
+  p.joints[start] = limitRotation(
+    p,
+    start,
+    localRotation(bones, start, product(axisAngle(dir, twist), swing)),
+  );
+  p.joints[mid] = hinge;
 }
 
 export function solve(person, model, targets = person.pins, poles = {}) {
@@ -141,6 +195,7 @@ export function solve(person, model, targets = person.pins, poles = {}) {
         const bones = skeleton(person, model);
         if (Math.hypot(...sub(goal, bones[end].point)) < 0.00025) break;
         aim(person, bones, digit + j, end, goal);
+        person.joints[digit + j] = limitRotation(person, digit + j, person.joints[digit + j]);
       }
       if (Math.hypot(...sub(goal, skeleton(person, model)[end].point)) < 0.00025) break;
     }
@@ -153,3 +208,154 @@ export function solve(person, model, targets = person.pins, poles = {}) {
     ]),
   );
 }
+
+export function euler([x, y, z, w]) {
+  return [
+    Math.atan2(2 * (x * w - y * z), 1 - 2 * (x * x + y * y)),
+    Math.asin(Math.max(-1, Math.min(1, 2 * (x * z + y * w)))),
+    Math.atan2(2 * (z * w - x * y), 1 - 2 * (y * y + z * z)),
+  ].map((r) => (r * 180) / Math.PI);
+}
+
+const ranges = {
+  pelvis: [
+    [-65, 65],
+    [-95, 95],
+    [-50, 50],
+  ],
+  spine: [
+    [-32, 55],
+    [-32, 32],
+    [-32, 32],
+  ],
+  chest: [
+    [-28, 38],
+    [-44, 44],
+    [-30, 30],
+  ],
+  upperChest: [
+    [-20, 30],
+    [-25, 25],
+    [-25, 25],
+  ],
+  neck: [
+    [-40, 45],
+    [-50, 50],
+    [-35, 35],
+  ],
+  head: [
+    [-38, 40],
+    [-48, 48],
+    [-28, 28],
+  ],
+  Clavicle: [
+    [-25, 25],
+    [-38, 38],
+    [-38, 38],
+  ],
+  Shoulder: [
+    [-180, 85],
+    [-90, 90],
+    [-175, 175],
+  ],
+  Elbow: [
+    [-155, 14],
+    [-80, 80],
+    [-10, 10],
+  ],
+  Wrist: [
+    [-78, 78],
+    [-85, 85],
+    [-40, 40],
+  ],
+  Hand: [
+    [-32, 32],
+    [-25, 25],
+    [-22, 22],
+  ],
+  Hip: [
+    [-145, 55],
+    [-65, 65],
+    [-70, 70],
+  ],
+  Knee: [
+    [0, 155],
+    [-12, 12],
+    [-7, 7],
+  ],
+  Ankle: [
+    [-55, 75],
+    [-45, 45],
+    [-35, 35],
+  ],
+  Foot: [
+    [-30, 35],
+    [-25, 25],
+    [-25, 25],
+  ],
+  Toes: [
+    [-80, 50],
+    [-10, 10],
+    [-10, 10],
+  ],
+};
+export function limits(name) {
+  const key = name.replace(/^(left|right)/, "");
+  if (key === "Thumb1")
+    return [
+      [-50, 100],
+      [-75, 75],
+      [-65, 65],
+    ];
+  if (key.endsWith("1"))
+    return [
+      [-25, 105],
+      [-25, 25],
+      [-35, 35],
+    ];
+  return (
+    ranges[key] ?? [
+      [-10, 110],
+      [-6, 6],
+      [-8, 8],
+    ]
+  );
+}
+export function limitRotation(p, key, q) {
+  if (p.overrides.includes(key)) return q;
+  const bounds = limits(key);
+  return euler(q).reduce(
+    (acc, d, i) => product(acc, axisAngle(axes[i], rad(clamp(d, ...bounds[i])))),
+    identity,
+  );
+}
+export function turnJoint(p, model, name, axis, angle, world = false) {
+  const change = axisAngle(axis, angle);
+  const b = world ? skeleton(p, model) : null;
+  const q = world
+    ? localRotation(b, name, product(change, b[name].rotation))
+    : product(p.joints[name] ?? identity, change);
+  p.joints[name] = limitRotation(p, name, q);
+}
+export function opposite(key) {
+  return key.replace(/^(left|right)/, (side) => (side === "left" ? "right" : "left"));
+}
+export function mirrorPose(p, side, key = null) {
+  const original = { ...p.joints };
+  for (const k of new Set(Object.keys(original).flatMap((k) => [k, opposite(k)]))) {
+    if (!k.startsWith(side) || (key && k !== key)) continue;
+    const dest = opposite(k);
+    if (!original[k]) delete p.joints[dest];
+    else {
+      const [x, y, z, w] = original[k];
+      p.joints[dest] = [x, -y, -z, w];
+    }
+  }
+}
+
+export const jointLabel = (k) =>
+  ({ spine: "Lower spine", chest: "Thoracic spine", upperChest: "Upper chest" })[k] ??
+  k
+    .replace(/([A-Z1-3])/g, " $1")
+    .replace("Toes", "Toe base")
+    .replace(/^./, (s) => s.toUpperCase());

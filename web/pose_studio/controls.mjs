@@ -1,4 +1,9 @@
+import { plant, heelLift, pose, sideOf, plantNearby, followContacts } from "./posing.mjs";
 import {
+  euler,
+  jointLabel,
+  limits,
+  mirrorPose,
   axisAngle,
   conjugate,
   product,
@@ -6,7 +11,6 @@ import {
   sides,
   digits,
   skeleton,
-  solve,
   sub,
   add,
   mul,
@@ -127,10 +131,11 @@ export function inspect({
   view,
   background,
 }) {
-  const bodyChange = (fn) =>
+  const bodyChange = (fn, joint = "") =>
     change(() => {
+      plantNearby(draft, p, model);
       fn();
-      solve(p, model, p.pins, ui.poles);
+      ui.settle(joint);
     });
   const vector = (parent, label, point, update = bodyChange) =>
     parent.append(
@@ -144,27 +149,40 @@ export function inspect({
   const mode = (label, values, key) =>
     select(
       label,
-      values.map((k) => [k, k]),
+      values.map((k) => [k, key === "joint" ? jointLabel(k) : k]),
       ui[key],
       (v) => {
-        ui[key] = v;
+        if (key === "joint") ui.pick(p, v);
+        else ui[key] = v;
+        ui.contact = null;
+        if (key === "tab" && v === "Joint" && /(Tip|[123])$/.test(ui.joint))
+          ui.joint = ui.side + "Hand";
+        if (ui.tab === "Hand") ui.joint = ui.side + ui.digit + ui.segment;
+        if (key === "tab" && v === "Face") ui.joint = "head";
         rebuild();
       },
     );
   const center = add(p.position, [0, p.height * 0.5, 0]);
   const cameraChange = (fn) => (ui.inspection ? (fn(), rebuild()) : change(fn));
+  const navigate = (fn) => {
+    ui.focus = null;
+    ui.inspection ??= structuredClone(c);
+    fn(ui.inspection);
+    rebuild();
+  };
   list.append(
     field("View name", c.name, (v) => change(() => (c.name = v))),
     line(
-      button("Side view", () => cameraChange(() => orbit(view, center, 90))),
+      button("Side view", () => navigate((v) => orbit(v, center, 90))),
       button("Front view", () =>
-        cameraChange(() => {
+        navigate((view) => {
           view.rotation = [...identity];
           view.position = add(center, [0, 0, Math.hypot(...sub(center, view.position))]);
         }),
       ),
     ),
     button(ui.inspection ? "Return to camera" : "Inspect freely", () => {
+      ui.focus = null;
       ui.inspection = ui.inspection ? null : structuredClone(c);
       rebuild();
     }),
@@ -193,13 +211,61 @@ export function inspect({
       rebuild();
     }),
   );
+  list.append(
+    field(
+      "Handle size",
+      ui.size,
+      (v) => {
+        ui.size = v;
+        rebuild();
+      },
+      0.5,
+      2.5,
+      0.1,
+    ),
+  );
+  const toggle = (label, value, fn) => {
+    const control = button(label, fn);
+    control.setAttribute("aria-pressed", String(value));
+    return control;
+  };
+  list.append(
+    toggle("Auto plant feet", draft.autoPlant, () =>
+      change(() => {
+        draft.autoPlant = !draft.autoPlant;
+        for (const f of draft.figures)
+          for (const side of sides) if (f.plants[side]?.mode === "auto") delete f.plants[side];
+      }),
+    ),
+    field(
+      "Floor Y (m)",
+      draft.floor,
+      (v) =>
+        change(() => {
+          draft.floor = v;
+          for (const f of draft.figures) {
+            for (const foot of Object.values(f.plants)) foot.point[1] = v;
+            pose(draft, f, model);
+          }
+          followContacts(draft, model);
+        }),
+      -100,
+      100,
+    ),
+  );
   panel.replaceChildren(
     field("Name", p.name, (v) => change(() => (p.name = v))),
     mode("Edit", ["Body", "Joint", "Hand", "Face", "Camera", "Background"], "tab"),
   );
   if (ui.tab === "Body") {
     panel.append(element("strong", "Pose"));
-    const pose = (name) => button(name, () => bodyChange(() => preset(p, name)));
+    const pose = (name) =>
+      button(name, () =>
+        bodyChange(() => {
+          preset(p, name);
+          for (const side of sides) if (p.plants[side]?.mode === "auto") delete p.plants[side];
+        }),
+      );
     panel.append(
       line(pose("Stand"), pose("Sit")),
       line(pose("Crouch"), pose("Reach")),
@@ -239,11 +305,73 @@ export function inspect({
       panel.append(
         mode(
           "Joint",
-          Object.keys(bones).filter((k) => k !== "root" && !/(Tip|[123])$/.test(k)),
+          Object.keys(bones).filter((k) => k !== "root" && !/(Tip|Heel|[123])$/.test(k)),
           "joint",
         ),
       );
-      rotationFields(panel, p, ui.joint, bodyChange);
+      const side = sideOf(ui.joint);
+      if (/(Hip|Knee|Ankle|Foot|Toes)$/.test(ui.joint)) {
+        const foot = p.plants[side];
+        panel.append(
+          button(foot ? "Release foot" : "Plant foot", () =>
+            bodyChange(() => {
+              if (foot) delete p.plants[side];
+              else plant(draft, p, model, side);
+            }),
+          ),
+        );
+        panel.append(
+          field(
+            "Heel lift (°)",
+            foot ? Math.max(0, euler(foot.rotation)[0]) : 0,
+            (v) =>
+              bodyChange(() => {
+                if (!p.plants[side]) plant(draft, p, model, side);
+                heelLift(p, side, v);
+              }),
+            0,
+            75,
+            1,
+          ),
+        );
+      }
+      if (/(Wrist|Hand)$/.test(ui.joint)) {
+        const hand = side + "Hand",
+          contact = p.contacts[hand];
+        panel.append(
+          button(
+            contact ? "Release contact" : ui.contact ? "Cancel contact" : "Touch surface",
+            () => {
+              if (contact) bodyChange(() => delete p.contacts[hand]);
+              else {
+                ui.contact = ui.contact ? null : hand;
+                ui.clean = false;
+                rebuild();
+              }
+            },
+          ),
+        );
+        if (contact) {
+          const leader = draft.figures.find((f) => f.id === contact.id);
+          panel.append(element("span", "Following " + leader.name + " · " + contact.joint));
+          if (contact.joint.endsWith("Hand") && leader !== p)
+            panel.append(
+              button("Swap leader", () =>
+                bodyChange(() => {
+                  const own = bones[hand],
+                    other = skeleton(leader, model)[contact.joint];
+                  leader.contacts[contact.joint] = {
+                    id: p.id,
+                    joint: hand,
+                    offset: rotate(conjugate(own.rotation), sub(other.point, own.point)),
+                  };
+                  delete p.contacts[hand];
+                }),
+              ),
+            );
+        }
+      }
+      rotationFields(panel, p, ui.joint, (fn) => bodyChange(fn, ui.joint));
       if (/(Shoulder|Elbow|Wrist|Hip|Knee|Ankle)$/.test(ui.joint)) {
         const label = ui.joint.endsWith("Wrist")
           ? "Hand scale"
@@ -261,22 +389,44 @@ export function inspect({
         );
       }
       target = ui.joint;
-    } else target = handFields(panel, p, ui, mode, bodyChange);
+    } else {
+      target = handFields(panel, p, ui, mode, (fn) =>
+        change(() => {
+          const old = { ...p.joints };
+          fn();
+          if (ui.mirror)
+            for (const [name, q] of Object.entries(p.joints)) {
+              if (name.startsWith(ui.side) && q !== old[name]) mirrorPose(p, ui.side, name);
+            }
+          ui.settle();
+        }),
+      );
+      panel.append(
+        toggle("Assist fingertip reach", ui.assist, () => {
+          ui.assist = !ui.assist;
+          rebuild();
+        }),
+      );
+    }
     if (/(Wrist|Ankle|Tip)$/.test(target)) {
       const pin = p.pins[target];
       panel.append(
         button(pin ? "Release pin" : "Pin in world", () =>
           bodyChange(() => {
             if (pin) delete p.pins[target];
-            else p.pins[target] = [...bones[target].point];
+            else {
+              if (target.endsWith("Ankle")) delete p.plants[sideOf(target)];
+              p.pins[target] = [...bones[target].point];
+            }
           }),
         ),
       );
       const point = pin ?? bones[target].point;
-      vector(panel, target + (pin ? " • pinned" : " • target"), point, (fn) =>
+      vector(panel, jointLabel(target) + (pin ? " • pinned" : " • target"), point, (fn) =>
         change(() => {
+          plantNearby(draft, p, model);
           fn();
-          solve(p, model, { ...p.pins, [target]: point }, ui.poles);
+          ui.move(target, point);
         }),
       );
       if (!target.endsWith("Tip"))
@@ -285,25 +435,35 @@ export function inspect({
             "Bend",
             [
               ["default", "Natural"],
+              ["custom", "Viewport"],
               ["out", "Outward"],
               ["in", "Inward"],
               ["back", "Reverse"],
             ],
-            ui.bend[target] ?? "default",
+            p.poles[target] ? "custom" : "default",
             (v) =>
               change(() => {
                 const sign = target.startsWith("left") ? 1 : -1;
-                ui.bend[target] = v;
-                ui.poles[target] = {
+                if (v === "custom") return;
+                p.poles[target] = {
                   out: [sign, 0, 0],
                   in: [-sign, 0, 0],
                   back: [0, 0, target.endsWith("Ankle") ? -1 : 1],
                 }[v];
-                solve(p, model, { ...p.pins, [target]: point }, ui.poles);
+                if (!p.poles[target]) delete p.poles[target];
+                if (target.endsWith("Ankle") && p.plants[sideOf(target)]) pose(draft, p, model);
+                else pose(draft, p, model, target, point, ui.assist);
+                followContacts(draft, model);
               }),
           ),
         );
     }
+    if (/^(left|right)/.test(ui.joint))
+      panel.append(
+        button("Mirror " + sideOf(ui.joint) + " side", () =>
+          bodyChange(() => mirrorPose(p, sideOf(ui.joint))),
+        ),
+      );
   } else if (ui.tab === "Camera") {
     vector(
       panel,
@@ -365,46 +525,10 @@ export function inspect({
   }
 }
 
-function euler([x, y, z, w]) {
-  return [
-    Math.atan2(2 * (x * w - y * z), 1 - 2 * (x * x + y * y)),
-    Math.asin(Math.max(-1, Math.min(1, 2 * (x * z + y * w)))),
-    Math.atan2(2 * (z * w - x * y), 1 - 2 * (y * y + z * z)),
-  ].map((r) => (r * 180) / Math.PI);
-}
-
 function rotationFields(panel, p, joint, update) {
   const angles = euler(p.joints[joint] ?? identity);
   const override = p.overrides.includes(joint);
-  const bounds = joint.endsWith("Knee")
-    ? [
-        [0, 155],
-        [-15, 15],
-        [-8, 8],
-      ]
-    : joint.endsWith("Elbow")
-      ? [
-          [-155, 5],
-          [-80, 80],
-          [-15, 15],
-        ]
-      : /[123]$/.test(joint)
-        ? [
-            [-10, 105],
-            [-15, 15],
-            [-30, 30],
-          ]
-        : joint.endsWith("Shoulder")
-          ? [
-              [-180, 90],
-              [-120, 120],
-              [-170, 170],
-            ]
-          : [
-              [-120, 120],
-              [-90, 90],
-              [-90, 90],
-            ];
+  const bounds = limits(joint);
   panel.append(element("strong", "Local rotation"));
   angles.forEach((angle, i) => {
     const [lo, hi] = override ? [-180, 180] : bounds[i];

@@ -149,3 +149,69 @@ def test_exact_output_budget_reaches_cancellation_before_sampling_tiles():
 
     with pytest.raises(InterruptedError):
         render_scene(json.loads(DEFAULT_SCENE), 4096, 4096, interrupt=stop)
+
+
+def test_new_bones_deform_the_clay_surface():
+    import numpy as np
+
+    from lfgg_nodes.pose_rig import mesh
+
+    scene = json.loads(DEFAULT_SCENE)
+    base = mesh(scene)[0]
+    for key in (
+        "pelvis",
+        "upperChest",
+        "leftClavicle",
+        "leftHand",
+        "leftFoot",
+        "leftToes",
+    ):
+        scene["figures"][0]["joints"] = {key: [0.5, 0, 0, 3**0.5 / 2]}
+        moved = np.linalg.norm(mesh(scene)[0] - base, axis=1)
+        assert np.sum(moved > 0.001) >= 12, key
+        if key.startswith("left"):
+            assert moved[base[:, 0] < 0].max() < 1e-6
+
+
+def test_sole_has_no_hole_when_seen_from_below():
+    scene = json.loads(DEFAULT_SCENE)
+    scene["cameras"][0].update(
+        position=[0.127, -0.5, 0.05], rotation=[2**-0.5, 0, 0, 2**-0.5], fov=31
+    )
+    (image,) = render_scene(scene, 160, 160)
+    assert image[0, 68:92, 72:88, 0].min() > 0.62
+
+
+def test_toe_curl_never_deforms_the_thigh_or_knee():
+    import numpy as np
+
+    from lfgg_nodes.pose_rig import mesh
+
+    scene = json.loads(DEFAULT_SCENE)
+    base = mesh(scene)[0]
+    scene["figures"][0]["joints"]["leftToes"] = [-0.5, 0, 0, 3**0.5 / 2]
+    moved = mesh(scene)[0]
+    above = base[:, 1] > 0.09
+    np.testing.assert_allclose(moved[above], base[above])
+
+
+def test_deep_flexion_broadens_joint_caps_without_inflating_the_whole_limb():
+    import numpy as np
+
+    from lfgg_nodes.pose_rig import mesh
+
+    scene = json.loads(DEFAULT_SCENE)
+    rest = mesh(scene)[0]
+    for joint, y, x in (
+        ("Elbow", 1.072, 0.250),
+        ("Shoulder", 1.36, 0.2),
+        ("Knee", 0.49, 0.108),
+        ("Hip", 0.89, 0.078),
+    ):
+        ring = (np.abs(rest[:, 1] - y) < 1e-6) & (np.abs(rest[:, 0] - x) < 0.08)
+        assert ring.sum() == 16
+        scene["figures"][0]["joints"] = {"left" + joint: [3**0.5 / 2, 0, 0, 0.5]}
+        bent = mesh(scene)[0]
+        ratio = np.ptp(bent[ring, 0]) / np.ptp(rest[ring, 0])
+        assert 1.04 < ratio < 1.16, joint
+        np.testing.assert_allclose(bent[rest[:, 0] < 0], rest[rest[:, 0] < 0])

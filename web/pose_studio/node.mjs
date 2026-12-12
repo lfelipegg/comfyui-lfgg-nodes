@@ -1,6 +1,6 @@
 import { initializeRoot, setWidgetHidden } from "../node_ui.mjs";
 import { omitPresentationValues } from "../editor_view.mjs";
-import { parseScene } from "./scene.mjs";
+import { loadScene, parseScene } from "./scene.mjs";
 import { dispose, draw } from "./preview.mjs";
 import { edit } from "./editor.mjs";
 
@@ -153,7 +153,7 @@ export function install(node, app) {
     disposed = false,
     ready = false;
   const locked = () => linked(node, "scene") || linked(node, "camera_layout");
-  const current = () => parseScene(sceneWidget.value, layoutWidget.value);
+  const current = () => loadScene(sceneWidget.value, layoutWidget.value);
   const signature = () =>
     JSON.stringify(node.widgets.filter((w) => w !== widget).map((w) => w.value)) +
     JSON.stringify(node.inputs?.map((i) => i.link));

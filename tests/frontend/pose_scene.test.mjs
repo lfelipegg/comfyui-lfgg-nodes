@@ -35,3 +35,50 @@ test("malformed, ambiguous, nested and oversized scenes fail before editing", ()
     assert.throws(() => parseScene(bad, "front"), /LFGG Pose Studio/);
   }
 });
+
+test("opening a legacy pose upgrades without moving it or touching the saved input", async () => {
+  const { loadScene } = await import("../../web/pose_studio/scene.mjs");
+  const old = JSON.parse(standing);
+  old.figures[0].joints.leftElbow = [0, 0, 1, 0];
+  const next = loadScene(JSON.stringify(old), "front");
+  assert.equal(next.rig, 2);
+  assert.deepEqual(next.figures[0].joints, old.figures[0].joints);
+  assert.deepEqual(next.cameras, old.cameras);
+  assert.deepEqual(loadScene(JSON.stringify(next), "front"), next);
+});
+
+test("revision 2 accepts pivots and rejects invalid plant, pole and contact targets", async () => {
+  const { loadScene } = await import("../../web/pose_studio/scene.mjs");
+  const scene = loadScene(standing, "front"),
+    p = scene.figures[0];
+  for (const k of ["pelvis", "upperChest", "leftClavicle", "rightHand", "leftFoot", "leftToes"])
+    p.joints[k] = [0, 0, 0, 1];
+  p.contacts.leftHand = { id: p.id, joint: "head", offset: [0, 0, 0.1] };
+  p.plants.left = { mode: "flat", point: [0, 0, 0], rotation: [0, 0, 0, 1] };
+  assert.deepEqual(parseScene(JSON.stringify(scene), "front"), scene);
+  for (const patch of [
+    { poles: { head: [0, 1, 0] } },
+    { plants: { left: {} } },
+    { contacts: { leftHand: { ...p.contacts.leftHand, id: "missing" } } },
+    { contacts: { leftFoot: p.contacts.leftHand } },
+  ]) {
+    assert.throws(
+      () => parseScene(JSON.stringify({ ...scene, figures: [{ ...p, ...patch }] }), "front"),
+      /LFGG/,
+    );
+  }
+});
+
+test("every rotational pivot in the displayed skeleton can be saved in revision 2", async () => {
+  const { loadScene } = await import("../../web/pose_studio/scene.mjs");
+  const { skeleton } = await import("../../web/pose_studio/rig.mjs");
+  const model = JSON.parse(
+    readFileSync(new URL("../../web/pose_studio/rig.json", import.meta.url)),
+  );
+  const scene = loadScene(standing, "front"),
+    p = scene.figures[0];
+  for (const name of Object.keys(skeleton(p, model))) {
+    if (name !== "root" && !/(Heel|Tip)$/.test(name)) p.joints[name] = [0, 0, 0, 1];
+  }
+  assert.deepEqual(parseScene(JSON.stringify(scene), "front"), scene);
+});

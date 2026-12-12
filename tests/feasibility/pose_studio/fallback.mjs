@@ -20,8 +20,11 @@ try {
       await page.waitForFunction(
         () => window.app?.graph && window.LiteGraph?.registered_node_types?.LFGG_PoseStudio,
       );
+      await page.waitForTimeout(1800);
+      await page.keyboard.press("Escape");
       const button = (name) => page.getByRole("button", { name, exact: true });
       if (enhanced) {
+        await page.keyboard.press("Escape");
         await page.evaluate(() => {
           app.graph.clear();
           const node = LiteGraph.createNode("LFGG_PoseStudio");
@@ -31,6 +34,7 @@ try {
         await button("Edit scene").click();
         await button("Add camera").click();
         await button("Side view").click();
+        await button("Copy view to camera").click();
         await button("Apply").click();
         saved = await page.evaluate(() => {
           const node = app.graph.findNodesByType("LFGG_PoseStudio")[0];

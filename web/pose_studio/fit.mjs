@@ -1,5 +1,6 @@
 import {
   axisAngle,
+  limitRotation,
   digits,
   dot,
   add,
@@ -20,8 +21,25 @@ export const landmarks = ["Shoulder", "Elbow", "Wrist", "Hip", "Knee", "Ankle"].
   "left" + key,
   "right" + key,
 ]);
+// Keep the twelve scoring landmarks independent of additional fitting evidence.
+const observationIndex = {
+  ...Object.fromEntries(landmarks.map((name, i) => [name, i + (i < 6 ? 11 : 17)])),
+  nose: 0,
+  leftEar: 7,
+  rightEar: 8,
+  leftPinky: 17,
+  rightPinky: 18,
+  leftIndex: 19,
+  rightIndex: 20,
+  leftHeel: 29,
+  rightHeel: 30,
+  leftToeTip: 31,
+  rightToeTip: 32,
+};
+export const evidence = Object.keys(observationIndex);
+export const footSites = ["leftHeel", "rightHeel", "leftToeTip", "rightToeTip"];
 export const observed = (person) =>
-  Object.fromEntries(landmarks.map((name, i) => [name, person.points[i + (i < 6 ? 11 : 17)]]));
+  Object.fromEntries(Object.entries(observationIndex).map(([name, i]) => [name, person.points[i]]));
 export const distance = (a, b) => Math.hypot(...sub(a, b));
 export const midpoint = (a, b) => mul(add(a, b), 0.5);
 
@@ -38,6 +56,9 @@ export function neutral(index) {
     lengths: {},
     joints: {},
     pins: {},
+    poles: {},
+    plants: {},
+    contacts: {},
     overrides: [],
     face: { brows: 0, lids: 0, mouth: 0, jaw: 0 },
     gaze: [0, 1.65, 3],
@@ -74,6 +95,14 @@ export function fitRig(person, points, model, metric) {
     const spine = product(person.rotation, person.joints.spine);
     person.joints.chest = align([1, 0, 0], rotate(conjugate(spine), shoulders));
   }
+  // Split torso twist between the thoracic and upper chest frames. Their
+  // product retains the shoulder-line rotation from the original fit.
+  if (chest) {
+    const q = person.joints.chest;
+    const half = unit(add(q, identity));
+    person.joints.chest = half;
+    person.joints.upperChest = half;
+  }
   for (const side of ["left", "right"]) {
     for (const [a, b] of [
       ["Shoulder", "Elbow"],
@@ -93,6 +122,29 @@ export function fitRig(person, points, model, metric) {
           1.4,
         );
       aim(person, bones, parent, child, add(bones[parent].point, direction));
+    }
+    const heel = points[side + "Heel"],
+      toe = points[side + "ToeTip"];
+    const wrist = points[side + "Wrist"],
+      index = points[side + "Index"],
+      pinky = points[side + "Pinky"];
+    function orient(key, reference, vector) {
+      if (Math.hypot(...vector) < 1e-6) return;
+      const b = skeleton(person, model)[side + key];
+      const local = rotate(conjugate(b.rotation), vector);
+      person.joints[side + key] = limitRotation(person, side + key, align(reference, local));
+    }
+    if (heel && toe) orient("Ankle", [0, 10, 218], sub(toe, heel));
+    if (wrist && index && pinky) orient("Wrist", [0, -1, 0.16], sub(midpoint(index, pinky), wrist));
+  }
+  if (points.nose && points.leftEar && points.rightEar) {
+    const head = skeleton(person, model).head;
+    const direction = sub(points.nose, midpoint(points.leftEar, points.rightEar));
+    if (Math.hypot(...direction) > 1e-6) {
+      const q = align([0, 0, 1], rotate(conjugate(head.rotation), direction));
+      const half = unit(add(q, identity));
+      person.joints.neck = limitRotation(person, "neck", half);
+      person.joints.head = limitRotation(person, "head", product(conjugate(person.joints.neck), q));
     }
   }
   const head = skeleton(person, model).head;
@@ -139,19 +191,6 @@ export function estimatePhoto({ width, height, people }, model) {
       points.rightHip = add(hip, [-0.092, 0, 0]);
     }
     const result = fitRig(neutral(index), points, model, false);
-    const nose = person.points[0],
-      left = person.points[7],
-      right = person.points[8];
-    if ([nose, left, right].every((p) => p.confidence > 0.6)) {
-      const forward = unit([
-        nose.x - (left.x + right.x) / 2,
-        (left.y + right.y) / 2 - nose.y,
-        (left.z + right.z) / 2 - nose.z,
-      ]);
-      const head = skeleton(result, model).head;
-      result.joints.head = align([0, 0, 1], rotate(conjugate(head.rotation), forward));
-      result.gaze = add(head.point, mul(forward, 2));
-    }
     applyFeatures(result, [person.features], model);
     return result;
   });

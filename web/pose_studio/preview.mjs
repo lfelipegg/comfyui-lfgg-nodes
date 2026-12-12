@@ -1,7 +1,67 @@
 import { mesh } from "./mesh.mjs";
-import { conjugate, rotate, sub } from "./rig.mjs";
+import { add, conjugate, mul, rotate, sub } from "./rig.mjs";
 
 const resources = new WeakMap();
+const cache = new WeakMap();
+function geometry(person, model) {
+  const key = JSON.stringify(person);
+  if (cache.get(person)?.key !== key) cache.set(person, { key, ...mesh(person, model) });
+  return cache.get(person);
+}
+
+// Project once per pose and view. Perspective-correct triangle depth selects
+// the front surface, even across figures, without a GPU readback.
+export function pickSurface(figures, model, camera, x, y, width, height) {
+  const view = JSON.stringify([camera, width, height]);
+  let depth = Infinity,
+    person = null;
+  for (const p of figures) {
+    const g = geometry(p, model),
+      { data, indices } = g;
+    if (g.view !== view) {
+      g.screen = new Float32Array((data.length / 7) * 3);
+      for (let i = 0; i < data.length; i += 7)
+        g.screen.set(
+          project([data[i], data[i + 1], data[i + 2]], camera, width, height),
+          (i / 7) * 3,
+        );
+      g.view = view;
+    }
+    const v = g.screen;
+    for (let i = 0; i < indices.length; i += 3) {
+      const a = 3 * indices[i],
+        b = 3 * indices[i + 1],
+        c = 3 * indices[i + 2];
+      if (v[a + 2] < 0.02 || v[b + 2] < 0.02 || v[c + 2] < 0.02) continue;
+      const u = v[b] - v[a],
+        w = v[c] - v[a],
+        s = v[b + 1] - v[a + 1],
+        t = v[c + 1] - v[a + 1];
+      const dx = x - v[a],
+        dy = y - v[a + 1],
+        det = u * t - w * s;
+      if (Math.abs(det) < 1e-8) continue;
+      const j = (dx * t - dy * w) / det,
+        k = (dy * u - dx * s) / det;
+      if (j < 0 || k < 0 || j + k > 1) continue;
+      const d = 1 / ((1 - j - k) / v[a + 2] + j / v[b + 2] + k / v[c + 2]);
+      if (d < depth) {
+        depth = d;
+        person = p;
+      }
+    }
+  }
+  if (!person) return null;
+  const scale = (2 * Math.tan((camera.fov * Math.PI) / 360)) / height;
+  return {
+    person,
+    depth,
+    point: add(
+      camera.position,
+      rotate(camera.rotation, mul([(x - width / 2) * scale, (height / 2 - y) * scale, -1], depth)),
+    ),
+  };
+}
 export function project(point, camera, width, height) {
   const [x, y, z] = rotate(conjugate(camera.rotation), sub(point, camera.position));
   const scale = -height / (2 * z * Math.tan((camera.fov * Math.PI) / 360));
@@ -63,15 +123,8 @@ function initialize(canvas) {
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   gl.enable(gl.DEPTH_TEST);
-  const vertex = gl.createBuffer(),
-    indices = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, vertex);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
-  for (let i = 0; i < 3; i++) {
-    gl.enableVertexAttribArray(i);
-    gl.vertexAttribPointer(i, i === 2 ? 1 : 3, gl.FLOAT, false, 28, i * 12);
-  }
-  const state = { gl, program, vertex, indices, cache: new WeakMap() };
+  for (let i = 0; i < 3; i++) gl.enableVertexAttribArray(i);
+  const state = { gl, program, slots: [] };
   resources.set(canvas, state);
   return state;
 }
@@ -81,12 +134,14 @@ export function dispose(canvas) {
   if (!r) return;
   resources.delete(canvas);
   r.gl.deleteProgram(r.program);
-  r.gl.deleteBuffer(r.vertex);
-  r.gl.deleteBuffer(r.indices);
+  for (const slot of r.slots) {
+    r.gl.deleteBuffer(slot.vertex);
+    r.gl.deleteBuffer(slot.elements);
+  }
 }
 
 export function draw(canvas, scene, camera, model, transparent = false) {
-  const { gl, program, cache } = resources.get(canvas) ?? initialize(canvas);
+  const { gl, program, slots } = resources.get(canvas) ?? initialize(canvas);
   if (gl.isContextLost()) throw Error("Graphics context lost. Reopen the editor to retry.");
   const shade = { light: 0.94, gray: 0.24, dark: 0.065 }[scene.backdrop];
   gl.viewport(0, 0, canvas.width, canvas.height);
@@ -97,12 +152,19 @@ export function draw(canvas, scene, camera, model, transparent = false) {
   gl.uniform2f(gl.getUniformLocation(program, "focal"), (f * canvas.height) / canvas.width, f);
   gl.uniform3fv(gl.getUniformLocation(program, "camera"), camera.position);
   gl.uniform4fv(gl.getUniformLocation(program, "rotation"), conjugate(camera.rotation));
-  for (const person of scene.figures) {
-    const key = JSON.stringify(person);
-    if (cache.get(person)?.key !== key) cache.set(person, { key, ...mesh(person, model) });
-    const { data, indices } = cache.get(person);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.DYNAMIC_DRAW);
+  // Reuse at most six buffer pairs. Camera changes leave all six intact.
+  for (const [i, person] of scene.figures.entries()) {
+    const slot = (slots[i] ??= { vertex: gl.createBuffer(), elements: gl.createBuffer() });
+    const { data, indices } = geometry(person, model);
+    gl.bindBuffer(gl.ARRAY_BUFFER, slot.vertex);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, slot.elements);
+    if (slot.data !== data) {
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.DYNAMIC_DRAW);
+      slot.data = data;
+    }
+    for (let j = 0; j < 3; j++)
+      gl.vertexAttribPointer(j, j === 2 ? 1 : 3, gl.FLOAT, false, 28, j * 12);
     gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
   }
 }

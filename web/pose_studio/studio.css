@@ -156,3 +156,20 @@
 .lfgg-review .lfgg-stage canvas {
   flex: none;
 }
+.lfgg-studio header .lfgg-line > * {
+  flex: 0 0 auto;
+}
+.lfgg-studio header .lfgg-line label {
+  display: flex;
+}
+.lfgg-studio .lfgg-frame canvas:focus-visible {
+  outline: 2px solid var(--lfgg-text);
+  outline-offset: -2px;
+}
+.lfgg-studio :is(aside,section) > * {
+  flex-shrink: 0;
+}
+.lfgg-studio footer [role="status"] {
+  overflow: auto;
+  max-height: 5em;
+}

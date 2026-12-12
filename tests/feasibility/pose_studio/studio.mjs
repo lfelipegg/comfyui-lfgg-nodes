@@ -17,6 +17,8 @@ try {
       await page.waitForFunction(
         () => window.app?.graph && window.LiteGraph?.registered_node_types?.LFGG_PoseStudio,
       );
+      await page.waitForTimeout(1800);
+      await page.keyboard.press("Escape");
       console.log(port, vue);
       const id = await page.evaluate(async (vue) => {
         await app.ui.settings.setSettingValue("Comfy.VueNodes.Enabled", vue);
@@ -27,6 +29,7 @@ try {
         return node.id;
       }, vue);
       await page.waitForTimeout(500);
+      await page.keyboard.press("Escape");
       const state = () =>
         page.evaluate(async (id) => {
           const node = app.graph.getNodeById(id);
@@ -41,6 +44,72 @@ try {
       await page.getByRole("dialog", { name: "Pose Studio" }).waitFor();
       const overlay = page.locator(".lfgg-frame canvas").last();
       const bounds = await overlay.boundingBox();
+      const drag = async (u, v, dx, dy) => {
+        const x = bounds.x + u * bounds.width,
+          y = bounds.y + v * bounds.height;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + dx, y + dy, { steps: 4 });
+        await page.mouse.up();
+      };
+      const joint = page.getByLabel("Joint", { exact: true });
+      await drag(0.553, 0.69, 47, -16);
+      assert.equal(await joint.inputValue(), "leftKnee");
+      await button("Undo").click();
+      await button("Redo").click();
+      await joint.selectOption("rightWrist");
+      await button("Touch surface").click();
+      await page.mouse.click(bounds.x + bounds.width * 0.485, bounds.y + bounds.height * 0.155);
+      await button("Release contact").waitFor();
+      await page
+        .locator(".lfgg-studio section")
+        .getByLabel("Edit", { exact: true })
+        .selectOption("Hand");
+      assert.equal(await page.getByLabel("Hand", { exact: true }).inputValue(), "right");
+      await overlay.press("f");
+      await drag(0.5, 0.5, 25, -8);
+      await button("Apply").click();
+      const direct = JSON.parse((await state()).inputs.scene);
+      assert.ok(direct.figures[0].joints.leftKnee[0] > 0.2);
+      assert.equal(direct.figures[0].contacts.rightHand.joint, "head");
+      assert.ok(direct.figures[0].joints.rightIndex1);
+      assert.deepEqual(direct.cameras, JSON.parse(initial.inputs.scene).cameras);
+      await page.evaluate(() => app.extensionManager.command.execute("Comfy.Undo"));
+      await page.waitForTimeout(400);
+      await button("Edit scene").click();
+      await button("Skeleton").press("Enter");
+      assert.ok(await button("Skeleton").evaluate((b) => document.activeElement === b));
+      await button("X-ray").click();
+      await page.mouse.click(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.179);
+      await page.getByLabel("Joint", { exact: true }).waitFor();
+      assert.equal(await page.getByLabel("Joint", { exact: true }).inputValue(), "head");
+      await page.getByLabel("Joint", { exact: true }).selectOption("leftWrist");
+      await button("Symmetry").click();
+      await overlay.press("ArrowUp");
+      const targetX = page
+        .locator(".lfgg-studio section")
+        .getByLabel("X (m)", { exact: true })
+        .last();
+      await targetX.fill("3");
+      await targetX.press("Enter");
+      await page
+        .locator(".lfgg-studio [role=status]")
+        .filter({ hasText: /out of reach/ })
+        .waitFor();
+      await button("Apply").click();
+      const symmetric = JSON.parse((await state()).inputs.scene).figures[0].joints;
+      assert.ok(symmetric.leftElbow && symmetric.rightElbow);
+      await page.evaluate(() => app.extensionManager.command.execute("Comfy.Undo"));
+      await page.waitForTimeout(400);
+      await button("Edit scene").click();
+      await button("Skeleton").click();
+      await button("X-ray").click();
+      await page.mouse.click(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.179);
+      await overlay.press("r");
+      await page.screenshot({ path: `rotate-${port}-${vue}.png` });
+      await overlay.press("f");
+      await button("Return to camera").click();
+      await overlay.press("q");
       const x = bounds.x + 0.633 * bounds.width,
         y = bounds.y + 0.537 * bounds.height;
       await page.mouse.move(x, y);
@@ -73,6 +142,7 @@ try {
         .selectOption("Hand");
       await button("Point").click();
       await button("Side view").click();
+      await button("Copy view to camera").click();
       await page.screenshot({ path: `editor-${port}-${vue}.png` });
       await button("Apply").click();
       if (await page.locator("dialog.lfgg-studio[open]").count())

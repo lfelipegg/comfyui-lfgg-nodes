@@ -171,3 +171,29 @@ test("a third independent agreeing view contributes to the recovered point", () 
   assert.deepEqual(fit.views, [0, 1, 2]);
   assert.ok(fit.point[0] > 0.0001 && fit.point[0] < 0.0059);
 });
+
+test("calibrated heel, forefoot and face observations orient the rig without measuring inferred angles", async () => {
+  const { record, restoreMeasurements } = await import("../../web/pose_studio/measurements.mjs");
+  const results = [510, 310].map((x) => {
+    const p = subject(x, 380);
+    for (const [i, dx, dy] of [
+      [29, 28, 300],
+      [31, 95, 296],
+      [7, 26, -238],
+      [8, -25, -238],
+      [0, 22, -256],
+      [19, 100, 58],
+      [17, 83, 58],
+    ])
+      p.points[i] = pixel(x + dx, 380 + dy);
+    return { people: [p] };
+  });
+  const { figure: f, status } = reconstruction.reconstruct(parse(), results, [[0, 0]], model)[0];
+  assert.ok(f.joints.leftAnkle && f.joints.head && f.joints.leftWrist);
+  assert.ok(status.leftHeel.views.length >= 2);
+  const saved = record(f, status, model);
+  assert.equal(saved.joints.leftToes.state, "Estimated");
+  assert.equal(saved.joints.head.state, "Estimated");
+  f.joints.head = [0, 0, 0, 1];
+  assert.equal(restoreMeasurements([f], [saved], model)[0].joints.head.state, "Edited");
+});

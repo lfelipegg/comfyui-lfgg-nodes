@@ -1,4 +1,4 @@
-import { landmarks, midpoint, distance } from "./fit.mjs";
+import { landmarks, footSites, midpoint, distance } from "./fit.mjs";
 import { skeleton } from "./rig.mjs";
 
 // Compare the solved rig, never a raw observation. This checksum only tracks
@@ -11,7 +11,9 @@ function fingerprint(point) {
 export function record(figure, status, model) {
   const bones = skeleton(figure, model),
     joints = {};
-  for (const name of landmarks) {
+  for (const [name, bone] of Object.entries(bones)) {
+    if (name === "root") continue;
+    const site = landmarks.includes(name) || footSites.includes(name);
     const joint = status?.[name];
     const views =
       Array.isArray(joint?.views) && joint.views.length <= 8
@@ -19,9 +21,9 @@ export function record(figure, status, model) {
         : [];
     const residual =
       Number.isFinite(joint?.residual) && joint.residual >= 0 ? +joint.residual.toFixed(3) : null;
-    const key = fingerprint(bones[name].point);
+    const key = fingerprint(site ? bone.point : [...bone.point, ...bone.rotation]);
     let state =
-      joint?.state === "Measured" && views.length >= 2 && residual !== null && residual <= 8
+      site && joint?.state === "Measured" && views.length >= 2 && residual !== null && residual <= 8
         ? "Measured"
         : "Estimated";
     if (joint?.state === "Edited" || (joint?.key != null && joint.key !== key)) state = "Edited";

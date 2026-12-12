@@ -28,6 +28,7 @@ EXPECTED_PATHS = {
     "web/pose_studio/measurements.mjs",
     "web/pose_studio/node.mjs",
     "web/pose_studio/preview.mjs",
+    "web/pose_studio/posing.mjs",
     "web/pose_studio/rig.json",
     "web/pose_studio/rig.mjs",
     "web/pose_studio/scene.mjs",

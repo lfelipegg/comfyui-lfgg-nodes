@@ -62,29 +62,39 @@ function details(person, head, section) {
 }
 
 function weights(part, side, y, model) {
-  if (part === "head") return [["head", 1]];
-  if (part === "torso")
-    return [
-      ["spine", (y - 870) / 215],
-      ["chest", (y - 1050) / 220],
-      ["neck", (y - 1400) / 90],
-      ["head", (y - 1480) / 40],
-    ];
+  const chain = [["pelvis", 1]];
   if (part === "leg")
     return [
-      [side + "Hip", (970 - y) / 125],
-      [side + "Knee", (553 - y) / 126],
-      [side + "Ankle", (130 - y) / 70],
+      ...chain,
+      [side + "Hip", 1],
+      [side + "Knee", (568 - y) / 156],
+      [side + "Ankle", (135 - y) / 95],
+      [side + "Foot", (90 - y) / 65],
+      [side + "Toes", y < 85 ? 1 : 0],
     ];
-  const chain = [
-    ["chest", 1],
-    [side + "Shoulder", (1460 - y) / 125],
-    [side + "Elbow", (1125 - y) / 106],
-    [side + "Wrist", part === "arm" ? (850 - y) / 65 : 1],
-  ];
-  if (digits.includes(part)) {
-    for (const [i, , py] of model[part].slice(0, 3))
-      chain.push([side + part + (i + 1), (py + 6 - y) / 12]);
+  const torso = part === "torso";
+  chain.push(
+    ["spine", torso ? (y - 870) / 215 : 1],
+    ["chest", torso ? (y - 1050) / 220 : 1],
+    ["upperChest", torso ? (y - 1200) / 190 : 1],
+  );
+  if (torso || part === "head") {
+    if (torso) {
+      const band = clamp((y - 1250) / 110, 0, 1) * clamp((1470 - y) / 60, 0, 1);
+      chain.push(["rightClavicle", band], ["leftClavicle", band]);
+    }
+    chain.push(["neck", torso ? (y - 1400) / 90 : 1], ["head", torso ? (y - 1480) / 40 : 1]);
+  } else {
+    chain.push(
+      [side + "Clavicle", 1],
+      [side + "Shoulder", 1],
+      [side + "Elbow", (1145 - y) / 145],
+      [side + "Wrist", part === "arm" ? (858 - y) / 83 : 1],
+      [side + "Hand", part === "arm" ? (800 - y) / 62 : 1],
+    );
+    if (digits.includes(part))
+      for (const [i, , py] of model[part].slice(0, 3))
+        chain.push([side + part + (i + 1), (py + 6 - y) / 12]);
   }
   return chain;
 }
@@ -106,6 +116,15 @@ function sectionRows(person, part, model, sign) {
     if (["arm", "leg", "torso"].includes(part)) {
       rx *= 1 + 0.65 * (build - 1);
       rz *= 1 + 0.8 * (build - 1);
+    }
+    // Widen the joint cap during flexion. Pure axial twist adds no volume.
+    for (const [joint, span, gain] of model.correctives[part] ?? []) {
+      const q = person.joints[side + joint];
+      if (!q) continue;
+      const band = Math.max(0, 1 - ((y - model.pivots[joint][2]) / span) ** 2);
+      const swell = gain * band * band * (q[0] ** 2 + q[2] ** 2);
+      rx *= 1 + swell;
+      rz *= 1 + swell * 0.45;
     }
     return { chain, y, x: x * sign, z, rx, rz };
   });
@@ -132,6 +151,7 @@ export function mesh(person, model) {
       }
   }
   for (const part of Object.keys(model)) {
+    if (part === "pivots" || part === "correctives") continue;
     const middle = part === "head" || part === "torso";
     for (const sign of middle ? [1] : [1, -1]) {
       const shape = proportions(person, sign === 1 ? "left" : "right", part !== "leg");
@@ -140,13 +160,29 @@ export function mesh(person, model) {
         const { x, y, z, rx, rz, chain } = rows[i];
         const rest = [x + rx * Math.cos(a), y, z + rz * Math.sin(a)];
         const point = middle ? rest : shape(rest, part === "leg" ? y < 85 : y < 805);
-        let result = transform("root", point);
-        for (const [key, weight] of chain) {
-          if (weight <= 0) continue;
-          const posed = transform(key, point);
-          result = weight >= 1 ? posed : add(result, mul(sub(posed, result), weight));
+        let result = point;
+        for (let k = chain.length - 1; k >= 0; k--) {
+          let [key, t] = chain[k];
+          let q = person.joints[key];
+          if (!q || t <= 0) continue;
+          if (key.endsWith("Toes")) t = (rest[2] - 70) / 58;
+          if (part === "torso" && key.endsWith("Clavicle"))
+            t *= clamp(
+              (((key === "leftClavicle" ? 1 : -1) * rest[0]) / person.shoulders - 45) / 135,
+              0,
+              1,
+            );
+          if (t <= 0) continue;
+          if (t < 1) {
+            t = t * t * (3 - 2 * t);
+            const a = mul(q, q[3] < 0 ? -t : t);
+            a[3] += 1 - t;
+            q = unit(a);
+          }
+          const pivot = bones[key].rest;
+          result = add(pivot, rotate(q, sub(result, pivot)));
         }
-        return result;
+        return transform("root", result);
       });
     }
   }

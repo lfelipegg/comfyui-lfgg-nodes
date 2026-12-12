@@ -93,3 +93,50 @@ def test_full_capacity_scene_is_portable_and_bounded():
         too_many = scene[key] + [dict(scene[key][0], id="extra")]
         with pytest.raises(ValueError, match=key):
             parse_scene(json.dumps({**scene, key: too_many}), layout)
+
+
+def test_legacy_pose_opens_as_articulated_without_solving():
+    from lfgg_nodes.pose_scene import load_scene
+
+    upgraded = load_scene(STANDING, "front")
+    assert upgraded["rig"] == upgraded["version"] == 2
+    assert upgraded["figures"][0]["plants"] == {}
+    assert upgraded["cameras"] == json.loads(STANDING)["cameras"]
+    assert load_scene(json.dumps(upgraded), "front") == upgraded
+
+
+def test_articulation_validates_references_before_render():
+    from lfgg_nodes.pose_scene import load_scene
+
+    scene = load_scene(STANDING, "front")
+    f = scene["figures"][0]
+    f["joints"]["leftToes"] = [0, 0, 0, 1]
+    contact = dict(id=f["id"], joint="head", offset=[0, 0, 0.1])
+    f["contacts"]["leftHand"] = contact
+    assert load_scene(json.dumps(scene), "front") == scene
+    for key, invalid in (
+        ("plants", {"left": {}}),
+        ("poles", {"head": [0, 0, 1]}),
+        ("contacts", {"leftHand": dict(contact, id="missing")}),
+        ("contacts", {"leftHand": dict(contact, joint=[])}),
+    ):
+        bad = dict(scene, figures=[dict(f, **{key: invalid})])
+        with pytest.raises(ValueError, match="LFGG"):
+            parse_scene(json.dumps(bad), "front")
+
+
+def test_revision_two_joint_allowlist_matches_packaged_rig():
+    from lfgg_nodes.pose_rig import _profiles
+    from lfgg_nodes.pose_scene import ARTICULATED, SIDES
+
+    model = _profiles()
+    keys = set()
+    for joint in model["pivots"]:
+        if joint[0].islower():
+            keys.add(joint)
+        elif joint not in ("ToeTip", "Heel"):
+            keys.update(side + joint for side in SIDES)
+    for digit in (part for part in model if part[0].isupper()):
+        for index, *_ in model[digit][:-1]:
+            keys.update(side + digit + str(index + 1) for side in SIDES)
+    assert keys == ARTICULATED

@@ -256,6 +256,12 @@ content rather than shrinking text or overlapping hit areas.
   overridden.
 - Use native media controls and focus-scoped shortcuts. Do not capture global
   keys or prevent ordinary text editing.
+- In a 3D editor, reveal handles for the selected chain. Distinguish bend
+  targets, pins and active constraints with shapes or labels as well as color.
+  Keep distances in the status area. Offer precise fields, a focusable viewport,
+  and keyboard alternatives. Retain focus when rebuilding controls. Group each
+  drag into one draft undo step. Inspecting a pose must preserve output framing
+  until the user explicitly copies the view.
 - Reports are read-only, selectable, bounded, and monospace. Mark previous
   results stale while newer execution is pending.
 - Crop and video start compact. The shared strict-Boolean

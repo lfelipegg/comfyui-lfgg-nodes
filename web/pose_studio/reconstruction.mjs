@@ -1,6 +1,16 @@
 import { readDocument } from "./scene.mjs";
 import { add, cross, dot, mul, sub, unit, skeleton } from "./rig.mjs";
-import { distance, midpoint, observed, landmarks, fitRig, neutral, applyFeatures } from "./fit.mjs";
+import {
+  distance,
+  midpoint,
+  observed,
+  landmarks,
+  evidence,
+  footSites,
+  fitRig,
+  neutral,
+  applyFeatures,
+} from "./fit.mjs";
 
 const transpose = (A) => A.map((_, i) => A.map((row) => row[i]));
 const multiply = (A, p) => A.map((row) => dot(row, p));
@@ -235,7 +245,7 @@ export function reconstruct(views, results, matches, model) {
     const raw = {},
       points = {},
       status = {};
-    for (const name of landmarks) {
+    for (const name of evidence) {
       const hit = triangulate(
         views,
         observations.map((o) => o[name]),
@@ -263,7 +273,7 @@ export function reconstruct(views, results, matches, model) {
       model,
     );
     const bones = skeleton(figure, model);
-    for (const name of landmarks) {
+    for (const name of [...landmarks, ...footSites]) {
       const support = raw[name]?.views ?? [];
       const residual = support.length
         ? Math.max(...support.map((k) => error(views[k], bones[name].point, observations[k][name])))

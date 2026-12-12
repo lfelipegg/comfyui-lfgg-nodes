@@ -127,7 +127,7 @@ def _proportions(person, side, sign, arm):
     return shape
 
 
-def _skin(person, part, rows, sign):
+def _skin(person, part, rows, sign, pivots, correctives):
     """Blend adjacent bone transforms over a band on either side of each joint."""
     side = "left" if sign > 0 else "right"
     shoulder = person["shoulders"]
@@ -149,6 +149,14 @@ def _skin(person, part, rows, sign):
     if part in ("arm", "leg", "torso"):
         rx *= 1 + 0.65 * (build - 1)
         rz *= 1 + 0.8 * (build - 1)
+    # Match the flexion-dependent cap correction in mesh.mjs.
+    for joint, span, gain in correctives.get(part, ()):
+        if (q := joints.get(side + joint)) is None:
+            continue
+        band = np.maximum(0, 1 - ((y - pivots[joint][2]) / span) ** 2)
+        swell = gain * band**2 * (q[0] ** 2 + q[2] ** 2)
+        rx *= 1 + swell
+        rz *= 1 + swell * 0.45
     segments = 24 if part in ("torso", "head") else 16
     angle = np.arange(segments) * 2 * np.pi / segments
     rest = np.stack(
@@ -171,63 +179,91 @@ def _skin(person, part, rows, sign):
             rest, finger or (y[:, None, None] < (85 if part == "leg" else 805))
         )
 
-    matrix = rotation(person["rotation"])
+    # Rotate the section about each local pivot, distal to proximal.
+    # Normalized quaternion interpolation keeps the radius at deep bends.
+    points = rest.copy()
+    matrix = np.eye(3)
     translation = np.zeros(3)
 
-    def bend(name, pivot, weight):
-        nonlocal matrix, translation, points
+    def bend(name, weight=1, pivot=None):
+        nonlocal points, matrix, translation
         if name not in joints:
             return
-        if deform and name.startswith(side):
-            pivot = shape(pivot, name[-1].isdigit())
-        center = matrix @ pivot + translation
-        matrix = matrix @ rotation(joints[name])
-        translation = center - matrix @ pivot
-        posed = rest @ matrix.T + translation
-        points += (posed - points) * np.clip(weight, 0, 1)[:, None, None]
+        if pivot is None:
+            local = name.removeprefix(side)
+            _, x, py, z = pivots[local]
+            if local == "Clavicle":
+                x *= sign * shoulder
+            elif local != name:
+                x = sign * (
+                    x + (92 * (hip - 1) if part == "leg" else 195 * (shoulder - 1))
+                )
+            pivot = [x, py, z]
+        if deform and name.startswith(side) and name != side + "Clavicle":
+            pivot = shape(pivot, pivot[1] < (85 if part == "leg" else 805))
+        center = np.array(pivot)
+        q = np.asarray(joints[name])
+        if np.isscalar(weight):
+            r = rotation(q)
+            points = (points - center) @ r.T + center
+            if part == "head":
+                translation = r @ (translation - center) + center
+                matrix = r @ matrix
+            return
+        t = np.clip(weight, 0, 1)
+        t = (t * t * (3 - 2 * t)).reshape(len(rows), -1, 1)
+        if q[3] < 0:
+            q = -q
+        u = t * q[:3]
+        w = 1 + t * (q[3] - 1)
+        v = points - center
+        cross = 2 * np.cross(u, v)
+        points += (w * cross + np.cross(u, cross)) / (
+            w * w + np.sum(u * u, axis=-1, keepdims=True)
+        )
 
-    points = rest @ matrix.T
-    if finger or part in ("torso", "head", "arm"):
-        bend(
-            "spine",
-            [0, 985, 0],
-            (y - 870) / 215 if part == "torso" else np.ones_like(y),
-        )
-        bend(
-            "chest",
-            [0, 1180, 0],
-            (y - 1050) / 220 if part == "torso" else np.ones_like(y),
-        )
-    if part in ("torso", "head"):
-        bend("neck", [0, 1450, -10], (y - 1400) / 90)
-        bend("head", [0, 1540, 0], (y - 1480) / 40)
-    if part == "leg":
-        bend(side + "Hip", [sign * 92 * hip, 905, 0], (970 - y) / 125)
-        bend(side + "Knee", [sign * (108 + 92 * (hip - 1)), 490, 14], (553 - y) / 126)
-        bend(
-            side + "Ankle",
-            [sign * (126 + 92 * (hip - 1)), 85, 0],
-            (130 - y) / 70,
-        )
-    if finger or part == "arm":
-        bend(side + "Shoulder", [sign * 195 * shoulder, 1365, -5], (1460 - y) / 125)
-        bend(
-            side + "Elbow",
-            [sign * (250 + 195 * (shoulder - 1)), 1072, -14],
-            (1125 - y) / 106,
-        )
-        bend(
-            side + "Wrist",
-            [sign * (271 + 195 * (shoulder - 1)), 805, 47],
-            np.ones_like(y) if finger else (850 - y) / 65,
-        )
     if finger:
-        for i, (_, px, py, pz) in enumerate(bones[:3], 1):
+        for i in (3, 2, 1):
+            _, px, py, pz = bones[i - 1]
             bend(
                 side + part + str(i),
-                [sign * (px + 195 * (shoulder - 1)), py, pz],
                 (py + 6 - y) / 12,
+                [sign * (px + 195 * (shoulder - 1)), py, pz],
             )
+    if finger or part == "arm":
+        bend(side + "Hand", 1 if finger else (800 - y) / 62)
+        bend(side + "Wrist", 1 if finger else (858 - y) / 83)
+        bend(side + "Elbow", (1145 - y) / 145)
+        bend(side + "Shoulder")
+        bend(side + "Clavicle")
+    if part == "leg":
+        forefoot = (z[:, None] + rz[:, None] * np.sin(angle) - 70) / 58
+        bend(side + "Toes", np.where(y[:, None] < 85, forefoot, 0))
+        bend(side + "Foot", (90 - y) / 65)
+        bend(side + "Ankle", (135 - y) / 95)
+        bend(side + "Knee", (568 - y) / 156)
+        bend(side + "Hip")
+    if part in ("torso", "head"):
+        bend("head", 1 if part == "head" else (1480 - y) * (-1 / 40))
+        bend("neck", 1 if part == "head" else (y - 1400) / 90)
+    if part != "leg":
+        torso = part == "torso"
+        if torso:
+            band = np.clip((y - 1250) / 110, 0, 1) * np.clip((1470 - y) / 60, 0, 1)
+            for direction, prefix in ((1, "left"), (-1, "right")):
+                # Clavicles move the outer shoulder, leaving the neck anchored.
+                mask = band[:, None] * np.clip(
+                    (direction * rest[..., 0] / shoulder - 45) / 135, 0, 1
+                )
+                bend(prefix + "Clavicle", mask, [direction * 40 * shoulder, 1380, 12])
+        bend("upperChest", (y - 1200) / 190 if torso else 1)
+        bend("chest", (y - 1050) / 220 if torso else 1)
+        bend("spine", (y - 870) / 215 if torso else 1)
+    bend("pelvis")
+    root = rotation(person["rotation"])
+    points = points @ root.T
+    matrix = root @ matrix
+    translation = root @ translation
     scale = person["height"] / 1760
     yield points * scale + person["position"], 1
     if part == "head":
@@ -237,6 +273,8 @@ def _skin(person, part, rows, sign):
 
 def mesh(scene):
     profiles = _profiles()
+    pivots = profiles.pop("pivots")
+    correctives = profiles.pop("correctives")
     vertices = []
     faces = []
     colors = []
@@ -244,7 +282,9 @@ def mesh(scene):
     for person in scene["figures"]:
         for part, rows in profiles.items():
             for sign in (1,) if part in ("torso", "head") else (1, -1):
-                for points, color in _skin(person, part, rows, sign):
+                for points, color in _skin(
+                    person, part, rows, sign, pivots, correctives
+                ):
                     segments = points.shape[1]
                     vertices.append(points.reshape(-1, 3))
                     index = np.arange((len(points) - 1) * segments)

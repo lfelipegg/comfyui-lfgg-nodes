@@ -1,7 +1,7 @@
 """V1 adapter for the applied Pose Studio scene."""
 
 from .dimensions_by_aspect_ratio import DimensionsByAspectRatio
-from .pose_scene import DEFAULT_SCENE, parse_scene
+from .pose_scene import DEFAULT_SCENE, load_scene
 
 
 class PoseStudio:
@@ -40,7 +40,7 @@ class PoseStudio:
         camera_layout,
         background=None,
     ):
-        applied = parse_scene(scene, camera_layout)
+        applied = load_scene(scene, camera_layout)
         width, height = DimensionsByAspectRatio().calculate(
             aspect_ratio,
             long_side,

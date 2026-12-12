@@ -92,10 +92,46 @@ function vector(v, label, rotation = false) {
     );
 }
 
-function validateFigure(figure) {
+const articulated = new Set([...joints, "pelvis", "upperChest"]);
+const poleKeys = new Set();
+for (const side of ["left", "right"]) {
+  for (const part of ["Clavicle", "Hand", "Foot", "Toes"]) articulated.add(side + part);
+  for (const part of ["Wrist", "Ankle"]) poleKeys.add(side + part);
+}
+function constraints(p, figures) {
+  requireField(object(p.plants) && object(p.poles) && object(p.contacts), "invalid constraints");
+  for (const [name, d] of Object.entries(p.poles)) {
+    requireField(poleKeys.has(name), "unknown bend target");
+    vector(d, "bend direction");
+    requireField(Math.hypot(...d) > 1e-6, "zero bend direction");
+  }
+  for (const [side, plant] of Object.entries(p.plants)) {
+    fields(plant, "mode point rotation", "plant");
+    requireField(
+      ["left", "right"].includes(side) && ["flat", "toe", "auto"].includes(plant.mode),
+      "invalid foot plant",
+    );
+    vector(plant.point, "plant");
+    vector(plant.rotation, "plant", true);
+  }
+  for (const [hand, contact] of Object.entries(p.contacts)) {
+    fields(contact, "id joint offset", "contact");
+    requireField(
+      ["leftHand", "rightHand"].includes(hand) &&
+        figures.some((f) => f.id === contact.id) &&
+        articulated.has(contact.joint) &&
+        !(contact.id === p.id && contact.joint === hand),
+      "unknown contact",
+    );
+    vector(contact.offset, "contact");
+  }
+}
+function validateFigure(figure, enhanced) {
+  const allowedJoints = enhanced ? articulated : joints;
   fields(
     figure,
-    "id name position rotation height build shoulders hips lengths joints pins overrides face gaze",
+    "id name position rotation height build shoulders hips lengths joints pins overrides face gaze" +
+      (enhanced ? " poles plants contacts" : ""),
     "figure",
   );
   range(figure.height, 0.8, 2.6, "height");
@@ -103,7 +139,7 @@ function validateFigure(figure) {
   for (const [key, allowed] of [
     ["lengths", limbs],
     ["pins", targets],
-    ["joints", joints],
+    ["joints", allowedJoints],
   ]) {
     requireField(object(figure[key]), "invalid " + key);
     for (const [joint, value] of Object.entries(figure[key])) {
@@ -115,8 +151,8 @@ function validateFigure(figure) {
   const { overrides, face } = figure;
   requireField(
     Array.isArray(overrides) &&
-      overrides.length <= joints.size &&
-      overrides.every((j) => joints.has(j)) &&
+      overrides.length <= allowedJoints.size &&
+      overrides.every((j) => allowedJoints.has(j)) &&
       new Set(overrides).size === overrides.length,
     "invalid joint overrides",
   );
@@ -135,8 +171,17 @@ function validateCamera(camera) {
 }
 
 function validate(scene) {
-  fields(scene, "version rig figures cameras backdrop", "scene");
-  requireField(scene.version === 1 && scene.rig === 1, "unsupported scene or rig");
+  const enhanced = scene.version === 2 && scene.rig === 2;
+  fields(
+    scene,
+    "version rig figures cameras backdrop" + (enhanced ? " floor autoPlant" : ""),
+    "scene",
+  );
+  if (enhanced) {
+    range(scene.floor, -100, 100, "floor");
+    requireField(typeof scene.autoPlant === "boolean", "invalid automatic planting");
+  }
+  requireField(enhanced || (scene.version === 1 && scene.rig === 1), "unsupported scene or rig");
   requireField(["light", "gray", "dark"].includes(scene.backdrop), "invalid backdrop");
   const seen = new Set();
   for (const [key, limit, check] of [
@@ -149,7 +194,7 @@ function validate(scene) {
       "expected 1 to " + limit + " " + key,
     );
     for (const item of items) {
-      check(item);
+      check(item, enhanced);
       const { name, id } = item;
       requireField(
         typeof id === "string" && /^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/.test(id) && !seen.has(id),
@@ -167,4 +212,14 @@ function validate(scene) {
       vector(item.rotation, "rotation", true);
     }
   }
+  if (enhanced) for (const p of scene.figures) constraints(p, scene.figures);
+}
+
+export function loadScene(text, layout) {
+  const scene = parseScene(text, layout);
+  if (scene.version === 1) {
+    Object.assign(scene, { version: 2, rig: 2, floor: 0, autoPlant: true });
+    for (const p of scene.figures) Object.assign(p, { poles: {}, plants: {}, contacts: {} });
+  }
+  return scene;
 }

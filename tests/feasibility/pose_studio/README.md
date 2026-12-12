@@ -74,6 +74,13 @@ root. The frontend probes intentionally change only the test graphs and
 their settings. They use loopback graph, prompt, history and preview
 requests. They write local diagnostic screenshots.
 
+- Run `node articulation.mjs "$REPO" 8292` to load fourteen synthetic poses
+  and a six-figure comparison in the real editor. It writes solved JSON,
+  vertex buffers and four WebGL PNGs per scene, then times a six-figure drag
+  including browser communication. In that directory run
+  `PYTHONPATH="$REPO" python articulation_compare.py` with Torch to check
+  vertex coordinates, silhouettes and pixel differences. Inspect each view
+  as well. Both renderers can reproduce the same anatomical defect.
 - Run `node studio.mjs 8291 8292` for real handle drags, undo, cancellation,
   applied camera edits, loaded wires, labels, prompt origins and fan-out.
 - Run `node fallback.mjs 8291 8292` to queue while editing and compare two

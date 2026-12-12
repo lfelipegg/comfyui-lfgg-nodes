@@ -132,10 +132,16 @@ Krea 2 output diversity.
 ### Pose Studio
 
 Stable ID `LFGG_PoseStudio` in `LFGG/image`. The manual editor uses a
-pack-authored rig and WebGL 2 preview. Pose up to six figures, adjust
-individual joints and fingers, pin extremities and frame up to eight views.
-The workflow stores solved rotations, placement, pins, expression and
-camera settings. **Apply** changes the graph. **Cancel** drops the draft.
+pack-authored rig and WebGL 2 preview. Pick the skin or a joint to pose
+up to six figures. Drag a hand to reach, steer the elbow with the separate
+bend handle, plant feet or link a hand to another surface. **Focus** and
+orbit inspect the pose without changing any of the eight output views.
+**Copy view to camera** saves the framing in the draft.
+
+Older scenes upgrade in memory with the same pose, pins and camera framing.
+The new skin can change the silhouette. **Apply** writes the upgraded scene
+and its solved rotations, contacts and camera settings to the graph.
+**Cancel** discards the draft. The CPU renderer reads both scene versions.
 [Editor controls](web/docs/LFGG_PoseStudio/en.md) ·
 [Two-view API workflow](workflows/pose_studio.json)
 

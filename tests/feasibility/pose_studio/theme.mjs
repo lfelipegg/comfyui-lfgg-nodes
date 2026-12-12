@@ -16,6 +16,8 @@ try {
   await page.waitForFunction(
     () => window.app?.graph && window.LiteGraph?.registered_node_types?.LFGG_PoseStudio,
   );
+  await page.waitForTimeout(1800);
+  await page.keyboard.press("Escape");
   const id = await page.evaluate(async () => {
     await app.ui.settings.setSettingValue("Comfy.ColorPalette", "light");
     app.graph.clear();

@@ -196,6 +196,18 @@ A fixed point in the pose scene where a hand, foot or fingertip should
 stay as the rest of the figure moves. Two hands can share the same point.
 _Avoid_: Joint lock, parent constraint
 
+**Bend handle**:
+A separate control for steering the direction an elbow or knee bends while
+the wrist or ankle keeps its target.
+
+**Planted foot**:
+A foot held against the scene floor with a flat sole or a lifted heel.
+An ankle pin alone leaves foot orientation free.
+
+**Surface contact**:
+An attachment that makes one hand follow a chosen spot on a body part of
+the same figure or another figure.
+
 **Shared reconstruction**:
 An arrangement inferred from one or more views in which every figure has a
 position and scale relative to the others in the same three-dimensional space.

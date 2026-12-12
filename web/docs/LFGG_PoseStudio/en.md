@@ -1,16 +1,72 @@
 # LFGG Pose Studio
 
-Open **Edit scene** to pose one to six figures. Choose a figure in the list
-even if another figure hides it. Start with a pose or drag a wrist or ankle.
-Hold Alt while dragging to change depth. Drag empty space to orbit, Shift-drag
-to pan and scroll to change field of view. Use **Inspect freely** to explore
-without moving an output camera. **Copy view to camera** saves that framing.
+Open **Edit scene** and pick a figure on the canvas or in the list. Select
+skin near a joint to reveal its chain. Choose **Hand** for individual fingers
+and fingertips, or **Face** for the gaze target and expressions. Turning the
+head leaves the gaze target in place. Use **Focus** for a close view.
 
-The **Edit** menu switches between body, joint, hand, face, camera and
-background controls. World pins hold a wrist, ankle or fingertip in place.
-A gap means the target is out of reach. Move the pin or release it. The
-numeric fields provide keyboard alternatives. Use **Undo** and **Redo** in
-the draft. **Apply** updates the workflow once. **Cancel** discards the draft.
+## Pose directly
+
+- Drag a wrist, palm, ankle, foot or fingertip to reach a point. Hold Alt for
+  depth. At full extension the clavicle, torso and pelvis can help without
+  sliding the whole figure. Finger reach stays local unless you enable
+  **Assist fingertip reach**.
+- Drag the elbow or knee itself to rotate it. Drag the separate **Bend**
+  diamond to steer the bend while keeping the end in place. Use the **Bend**
+  menu to return to **Natural**.
+- Drag the pelvis to move the figure. Choose **Rotate** to turn it separately
+  from the lower spine, thoracic spine and upper chest. The square beside
+  the hips also moves the figure.
+- **Move** shows three axis handles. For intermediate joints this swings
+  the parent bone to preserve length. **Rotate** shows rings. Choose
+  **Local** for axes that follow the joint or **World** for fixed axes.
+  Use **Override limits** in the inspector for deliberately extreme poses.
+- **Symmetry** reflects edits across the figure. **Mirror left side** or
+  **Mirror right side** copies joint rotations once. World anchors remain
+  independent and can prevent an exact match.
+- Use **Skeleton**, **X-ray** and **Handle size** to work through overlapping
+  limbs. **Hide handles** gives a clean inspection view.
+
+## Hold a pose
+
+**Pin in world** holds the selected wrist, ankle or fingertip at a point.
+Drag its square to move the pin. **Release pin** frees it. The status area
+shows remaining gaps in centimeters when a goal cannot be reached.
+
+**Auto plant feet** detects soles near **Floor Y** during edits. Lower the
+pelvis for a crouch or raise it to roll onto the forefeet. Dragging a foot
+releases automatic support and landing near the floor captures it again.
+Choose a leg joint and use **Plant foot** for an explicit hold. Change
+**Heel lift** to pivot around the forefoot, or set it to zero for a flat
+sole. Use **Release foot** to free an explicit hold. Ankle pins take priority.
+
+Select a hand or wrist and choose **Touch surface**, then click a visible spot
+on the same figure or another one. The hand follows the spot in the nearest
+joint's local frame. Use **Release contact** to detach. A pinned wrist takes
+priority. Overlap warnings cover likely intersections around major body parts.
+Check close contact and deep bends from several angles. Fingers can intersect,
+and section boundaries can show around the shoulders and hips.
+
+## Inspect and save
+
+Drag empty space to orbit, Shift-drag to pan and scroll to change field of
+view. Navigation starts a temporary inspection view. **Return to camera**
+discards it. **Copy view to camera** updates the selected output in the draft.
+
+| With the viewport focused | Action |
+| --- | --- |
+| Q, W, R | Direct, Move, Rotate |
+| F, X, H | Focus, toggle X-ray, toggle handles |
+| Arrows | Nudge an endpoint or rotate the selected joint |
+| Alt or Shift with arrows | Use Z or make a finer adjustment |
+| Backspace | Reset the selected rotation and bend preference |
+| Ctrl/Cmd + Z, add Shift to redo | Undo or redo a draft edit |
+
+The inspector also provides numeric controls. **Apply** updates the workflow
+once. **Cancel** discards the draft. Opening a revision 1 scene upgrades it in
+memory with neutral new pivots and unchanged camera framing. Applying saves
+scene and rig revision 2. Keep a copy for older installations. The renderer
+uses saved rotations directly, so loading never solves the pose again.
 
 Each saved camera has its own IMAGE output after width and height. The
 preview selector never reroutes a wire. Disconnect a camera before deleting it.
@@ -64,6 +120,11 @@ There is no runtime download, pack upload, server analysis or capture cache.
 | `pose_estimation_mediapipe_2023mar.onnx` | `9d89c599319a18fb7d2e28451a883476164543182bafca5f09eb2cf767ed2f3f` |
 
 ### Import and relink
+
+Where available, nose, ear, palm and foot observations help orient the rig.
+A calibrated heel or toe tip can have a measured position. Rotations and
+unobserved pivots remain estimates. Expand **Capture** for per-site evidence
+and edited positions. Real-world reconstruction accuracy is still unqualified.
 
 1. Choose **Import photos**, select the toolkit files together, and choose
    one to eight local JPEG or PNG stills. Each view is limited to 32 MiB

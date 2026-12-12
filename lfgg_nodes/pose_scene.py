@@ -148,11 +148,49 @@ def _transform(obj, seen):
     _vector(obj["rotation"], "rotation", rotation=True)
 
 
-def _figure(obj, seen):
+ARTICULATED = (
+    JOINTS
+    | {"pelvis", "upperChest"}
+    | {s + part for s in SIDES for part in ("Clavicle", "Hand", "Foot", "Toes")}
+)
+
+
+def _constraints(obj, ids):
+    for name in ("poles", "plants", "contacts"):
+        _require(isinstance(obj[name], dict), "invalid constraints")
+    for name, direction in obj["poles"].items():
+        _require(name in TARGETS and not name.endswith("Tip"), "unknown bend target")
+        _vector(direction, "bend")
+        _require(math.hypot(*direction) > 1e-6, "zero bend direction")
+    for side, plant in obj["plants"].items():
+        _fields(plant, "mode point rotation", "plant")
+        _require(
+            side in SIDES and plant["mode"] in ("flat", "toe", "auto"),
+            "invalid foot plant",
+        )
+        _vector(plant["point"], "plant")
+        _vector(plant["rotation"], "plant", rotation=True)
+    for hand, c in obj["contacts"].items():
+        _fields(c, "id joint offset", "contact")
+        _require(
+            hand in ("leftHand", "rightHand")
+            and isinstance(c["id"], str)
+            and c["id"] in ids
+            and isinstance(c["joint"], str)
+            and c["joint"] in ARTICULATED
+            and (c["id"] != obj["id"] or c["joint"] != hand),
+            "unknown contact",
+        )
+        _vector(c["offset"], "contact")
+
+
+def _figure(obj, seen, enhanced):
+    allowed_joints = ARTICULATED if enhanced else JOINTS
     _fields(
         obj,
         "id name position rotation height build shoulders hips lengths "
-        "joints pins overrides face gaze",
+        "joints pins overrides face gaze"
+        + (" poles plants contacts" if enhanced else ""),
         "figure",
     )
     _transform(obj, seen)
@@ -160,7 +198,7 @@ def _figure(obj, seen):
     for key in ("build", "shoulders", "hips"):
         _range(obj[key], 0.55, 1.6, key)
     for key, allowed in (
-        ("joints", JOINTS),
+        ("joints", allowed_joints),
         ("pins", TARGETS),
         ("lengths", {s + j for s in SIDES for j in LIMBS}),
     ):
@@ -177,8 +215,8 @@ def _figure(obj, seen):
     overrides = obj["overrides"]
     _require(
         isinstance(overrides, list)
-        and len(overrides) <= len(JOINTS)
-        and all(isinstance(j, str) and j in JOINTS for j in overrides)
+        and len(overrides) <= len(allowed_joints)
+        and all(isinstance(j, str) and j in allowed_joints for j in overrides)
         and len(set(overrides)) == len(overrides),
         "invalid joint overrides",
     )
@@ -189,7 +227,7 @@ def _figure(obj, seen):
         _range(value, -1 if key in ("brows", "mouth") else 0, 1, key)
 
 
-def _camera(obj, seen):
+def _camera(obj, seen, enhanced):
     _fields(obj, "id name position rotation fov background", "camera")
     _transform(obj, seen)
     _range(obj["fov"], 5, 120, "vertical field of view")
@@ -202,9 +240,15 @@ def _camera(obj, seen):
 
 def parse_scene(text, camera_layout):
     scene = _read(text)
-    _fields(scene, "version rig figures cameras backdrop", "scene")
+    enhanced = isinstance(scene, dict) and scene.get("version") == 2
+    extra = " floor autoPlant" if enhanced else ""
+    _fields(scene, "version rig figures cameras backdrop" + extra, "scene")
+    if enhanced:
+        _range(scene["floor"], -100, 100, "floor")
+        _require(type(scene["autoPlant"]) is bool, "invalid automatic planting")
+    revision = 2 if enhanced else 1
     for key in ("version", "rig"):
-        _range(scene[key], 1, 1, key)
+        _range(scene[key], revision, revision, key)
     _require(scene["backdrop"] in ("light", "gray", "dark"), "invalid backdrop")
     seen = set()
     for key, limit, validate in (("figures", 6, _figure), ("cameras", 8, _camera)):
@@ -214,9 +258,22 @@ def parse_scene(text, camera_layout):
             f"expected 1 to {limit} {key}",
         )
         for item in items:
-            validate(item, seen)
+            validate(item, seen, enhanced)
+    if enhanced:
+        ids = {f["id"] for f in scene["figures"]}
+        for f in scene["figures"]:
+            _constraints(f, ids)
     _require(
         camera_layout == ",".join(c["id"] for c in scene["cameras"]),
         "camera_layout must match ordered camera IDs",
     )
+    return scene
+
+
+def load_scene(text, camera_layout):
+    scene = parse_scene(text, camera_layout)
+    if scene["version"] == 1:
+        scene.update(version=2, rig=2, floor=0, autoPlant=True)
+        for figure in scene["figures"]:
+            figure.update(poles={}, plants={}, contacts={})
     return scene
