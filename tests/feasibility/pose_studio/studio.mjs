@@ -66,8 +66,15 @@ try {
         .getByLabel("Edit", { exact: true })
         .selectOption("Hand");
       assert.equal(await page.getByLabel("Hand", { exact: true }).inputValue(), "right");
+      await button("Camera").click();
+      await button("Pose").click();
+      assert.equal(await page.getByLabel("Edit", { exact: true }).inputValue(), "Hand");
+      assert.equal(await page.getByLabel("Hand", { exact: true }).inputValue(), "right");
       await overlay.press("f");
       await drag(0.5, 0.5, 25, -8);
+      await button("Undo").click();
+      await button("Use view for Front").waitFor();
+      await button("Redo").click();
       await button("Apply").click();
       const direct = JSON.parse((await state()).inputs.scene);
       assert.ok(direct.figures[0].joints.leftKnee[0] > 0.2);
@@ -77,6 +84,7 @@ try {
       await page.evaluate(() => app.extensionManager.command.execute("Comfy.Undo"));
       await page.waitForTimeout(400);
       await button("Edit scene").click();
+      await page.getByText("Display and inspection", { exact: true }).click();
       await button("Skeleton").press("Enter");
       assert.ok(await button("Skeleton").evaluate((b) => document.activeElement === b));
       await button("X-ray").click();
@@ -102,13 +110,14 @@ try {
       await page.evaluate(() => app.extensionManager.command.execute("Comfy.Undo"));
       await page.waitForTimeout(400);
       await button("Edit scene").click();
+      await page.getByText("Display and inspection", { exact: true }).click();
       await button("Skeleton").click();
       await button("X-ray").click();
       await page.mouse.click(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.179);
       await overlay.press("r");
       await page.screenshot({ path: `rotate-${port}-${vue}.png` });
       await overlay.press("f");
-      await button("Return to camera").click();
+      await button("Return to Front").click();
       await overlay.press("q");
       const x = bounds.x + 0.633 * bounds.width,
         y = bounds.y + 0.537 * bounds.height;
@@ -123,12 +132,16 @@ try {
       await page.waitForTimeout(400);
       await button("Edit scene").click();
       await button("Add camera").click();
+      await button("Pose").click();
+      await page.getByText("Manage figures", { exact: true }).click();
       await button("Duplicate figure").click();
       assert.deepEqual(await state(), initial);
       await button("Cancel").click();
       assert.deepEqual(await state(), initial);
       await button("Edit scene").click();
       await button("Add camera").click();
+      await button("Pose").click();
+      await page.getByText("Manage figures", { exact: true }).click();
       await button("Duplicate figure").click();
       await button("Reach").click();
       await page
@@ -141,8 +154,9 @@ try {
         .getByLabel("Edit", { exact: true })
         .selectOption("Hand");
       await button("Point").click();
+      await page.getByText("Display and inspection", { exact: true }).click();
       await button("Side view").click();
-      await button("Copy view to camera").click();
+      await button("Use view for Camera 2").click();
       await page.screenshot({ path: `editor-${port}-${vue}.png` });
       await button("Apply").click();
       if (await page.locator("dialog.lfgg-studio[open]").count())
@@ -204,8 +218,9 @@ try {
       );
       consumers.pop();
       await button("Edit scene").click();
-      const camera = page.locator(".lfgg-studio aside").getByLabel("Camera", { exact: true });
+      const camera = page.locator(".lfgg-studio header").getByLabel("Output", { exact: true });
       await camera.selectOption({ index: 1 });
+      await page.getByText("Actions", { exact: true }).click();
       await button("Remove camera").click();
       await button("Apply").click();
       await page
@@ -214,7 +229,9 @@ try {
         .waitFor();
       await button("Undo").click();
       await camera.selectOption({ index: 0 });
+      await page.getByText("Actions", { exact: true }).click();
       await button("Remove camera").click();
+      await page.getByText("Manage figures", { exact: true }).click();
       await button("Remove figure").click();
       await button("Apply").click();
       const remaining = await state();

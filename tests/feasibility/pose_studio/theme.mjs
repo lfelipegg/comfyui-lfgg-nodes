@@ -30,10 +30,8 @@ try {
   await page.keyboard.press("Enter");
   const dialog = page.locator("dialog.lfgg-studio");
   await dialog.waitFor();
-  await page
-    .locator(".lfgg-studio section")
-    .getByLabel("Edit", { exact: true })
-    .selectOption("Background");
+  await button("Camera").click();
+  await page.getByText("Background crop", { exact: true }).click();
   await page.getByLabel("Local preview guide").setInputFiles("worker/sprint.jpg");
   await page.getByText("Local guide · preview only").waitFor();
   await page.screenshot({ path: "light.png" });

@@ -84,6 +84,8 @@ requests. They write local diagnostic screenshots.
 - Run `node cameras.mjs 8291 8292` then `python camera_compare.py 8291 8292`
   for both frontend modes, light and dark, keyboard and mouse edits, narrow
   layout, personal storage, JSON downloads, follow, reload and wired outputs.
+  It checks inspection choices, named recovery, Fit history, lost pointer
+  capture, text editing and keyboard focus through both slider groups.
   The probe uses loopback graph, prompt, history and preview requests and
   writes screenshots and PNGs locally. The comparator checks Front pixel
   identity, portrait, square hand and oblique landscape previews against the
@@ -105,10 +107,13 @@ requests. They write local diagnostic screenshots.
   Copy local_import.mjs there and run `node local_import.mjs "$REPO"`
   inside that directory. The probe serves only allowlisted pack modules.
   It checks proposal counts, face availability, request attempts, browser
-  stores and console events in an offline context.
+  stores and console events in an offline context. It also reproduces the
+  ComfyUI 0.28 connection policy with partner APIs disabled. The worker
+  supplies verified WebAssembly bytes directly to the local runtime.
 - From the parent of worker, run `node theme.mjs 8291` and repeat for
   8292. The public photo serves as a temporary local guide. Run
-  `node import_graph.mjs` for an end-to-end review on port 8292. It also
+  `node import_graph.mjs 8291` and repeat for 8292 for end-to-end photo
+  review including inspection. It also
   supplies the same public image twice under different names to force
   zero disparity and exercise explicit estimated fallback. This cannot
   measure reconstruction accuracy.

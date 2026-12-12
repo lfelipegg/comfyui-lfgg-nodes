@@ -267,7 +267,14 @@ content rather than shrinking text or overlapping hit areas.
   handles. Reserve drags anywhere for orbit and pan. Separate lens zoom,
   distance and background crop. Keep fields stable during gestures and
   group a wheel burst or slider drag into one undo step. On narrow screens
-  keep the frame visible while adjusting the controls.
+  keep the frame visible above a separately scrolling inspector. Reveal
+  the label, focus ring and slider ends together on keyboard focus.
+- Keep Pose and Camera in a stable location. During free inspection,
+  reserve the entire frame for navigation and name the unchanged output
+  beside the copy and return actions. Show the framing target and active
+  follow even when precision fields are closed. Keep pivot markers on the
+  overlay. Distinguish an offscreen target from an empty shot. Explicit
+  framing enables angle fitting and manual changes preserve placement.
 - Show the destination scene when previewing a camera preset. Separate
   immediate browser library writes from undoable draft edits. Keep follow
   settings in workflow metadata and the applied view in executable inputs.

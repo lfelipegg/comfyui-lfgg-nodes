@@ -209,19 +209,23 @@ try {
     await button("Edit scene").click();
     const dialog = page.locator("dialog.lfgg-studio");
     await dialog.waitFor();
+    await dialog.getByText("Display and inspection", { exact: true }).click();
     await button("Hide handles").click();
     const viewport = dialog.locator(".lfgg-frame canvas").nth(1);
     for (const c of scene.cameras) {
-      await dialog.getByLabel("Camera", { exact: true }).selectOption(c.id);
+      await dialog.getByLabel("Output", { exact: true }).selectOption(c.id);
       const data = await viewport.evaluate((c) => c.toDataURL());
       await writeFile(name + "-" + c.id + ".png", Buffer.from(data.split(",")[1], "base64"));
     }
     await writeFile(name + ".json", JSON.stringify(scene));
     const vertices = scene.figures.map((f) => mesh(f, model).data.filter((_, i) => i % 7 < 3));
-    await writeFile(name + ".vertices", Buffer.concat(vertices.map((v) => Buffer.from(v.buffer))));
+    await writeFile(
+      name + ".vertices",
+      Buffer.concat(vertices.map((v) => Buffer.from(v.buffer))),
+    );
     if (name === "six") {
       await button("Show handles").click();
-      await dialog.getByLabel("Camera", { exact: true }).selectOption("c0");
+      await dialog.getByLabel("Output", { exact: true }).selectOption("c0");
       const rect = await viewport.boundingBox();
       const x = rect.x + rect.width * 0.184,
         y = rect.y + rect.height * 0.518;

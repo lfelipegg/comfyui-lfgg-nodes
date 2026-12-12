@@ -1,5 +1,5 @@
 import { resolveFollow, restoreShots } from "./follow.mjs";
-import { angleView, fitView, targetFrame, visible } from "./framing.mjs";
+import { angleView, fitView, pivotInFrame, targetFrame, targets, visible } from "./framing.mjs";
 import { checked, orbit, pan, viewpoint } from "./camera.mjs";
 import {
   prepareRotation,
@@ -9,7 +9,17 @@ import {
   plantNearby,
   sideOf,
 } from "./posing.mjs";
-import { opposite, axes, add, mirrorPose, mul, rotate, skeleton, turnJoint } from "./rig.mjs";
+import {
+  jointLabel,
+  opposite,
+  axes,
+  add,
+  mirrorPose,
+  mul,
+  rotate,
+  skeleton,
+  turnJoint,
+} from "./rig.mjs";
 import { record, restoreMeasurements, spacing } from "./measurements.mjs";
 import { review } from "./review.mjs";
 import { neutral } from "./fit.mjs";
@@ -17,7 +27,7 @@ import { decodeStill } from "./capture.mjs";
 import { viewport } from "./viewport.mjs";
 import { dispose, draw, drawGuide } from "./preview.mjs";
 
-import { button, element, inspect, line, select } from "./controls.mjs";
+import { button, disclosure, element, inspect, line, select } from "./controls.mjs";
 
 export function edit(
   initial,
@@ -41,7 +51,10 @@ export function edit(
   let figureId = draft.figures[0].id,
     cameraId = preview;
   const ui = {
-    tab: options.compose ? "Camera" : "Body",
+    composing: !!options.compose,
+    tab: "Body",
+    free: false,
+    pan: false,
     segment: "1",
     joint: "leftWrist",
     side: "left",
@@ -63,12 +76,12 @@ export function edit(
   const person = () => draft.figures.find((f) => f.id === figureId);
   const camera = () => draft.cameras.find((c) => c.id === cameraId);
   const dialog = element("dialog");
-  dialog.className = "lfgg-studio lfgg-node-ui";
+  dialog.className = "lfgg-studio lfgg-node-ui lfgg-editor";
   dialog.setAttribute("aria-label", "Pose Studio");
   const header = element("header"),
     footer = element("footer");
   const workspace = element("div"),
-    list = element("aside"),
+    previewArea = element("div"),
     controls = element("section");
   workspace.className = "lfgg-workspace";
   const stage = element("div"),
@@ -79,18 +92,48 @@ export function edit(
   frame.className = "lfgg-frame";
   frame.append(guideCanvas, view, overlay);
   stage.append(frame);
-  workspace.append(list, stage, controls);
+  const caption = element("strong"),
+    hint = element("span"),
+    notice = element("span"),
+    navigation = element("div"),
+    outside = element("span");
+  previewArea.className = "lfgg-view";
+  caption.className = "lfgg-view-title";
+  navigation.className = "lfgg-navigation";
+  outside.setAttribute("role", "status");
+  const title = line(caption, notice, outside);
+  const inspectionActions = line();
+  title.append(inspectionActions);
+  previewArea.append(title, stage, navigation);
+  workspace.append(previewArea, controls);
+  controls.addEventListener("focusin", (e) => {
+    const row = e.target.closest(".lfgg-adjust") ?? e.target.closest("label") ?? e.target;
+    row.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
   const status = element("div");
   status.setAttribute("role", "status");
   const past = [],
     future = [];
-  const snapshot = () => structuredClone({ draft, figureId, cameraId, metadata });
+  // Fit belongs to this draft only. Keep it out of shots and executable inputs.
+  let fitted = new Set(),
+    markerTimer;
+  const snapshot = () => structuredClone({ draft, figureId, cameraId, metadata, fitted });
+  function markPivot() {
+    clearTimeout(markerTimer);
+    ui.marked = true;
+    markerTimer = setTimeout(() => {
+      ui.marked = false;
+      if (dialog.open && ui.composing) handles();
+    }, 850);
+  }
   let gesture, timer, pendingPose;
   function settleCameras() {
     if (!pendingPose) return;
     const before = pendingPose;
     pendingPose = null;
-    return resolveFollow(before, draft, metadata.shots, model).join(" ");
+    const messages = resolveFollow(before, draft, metadata.shots, model);
+    for (const id of fitted) if (!metadata.shots[id]?.target) fitted.delete(id);
+    return messages.join(" ");
   }
   ui.follow = (follow) => change(() => (shot().follow = follow));
   const lastValid = new Map();
@@ -99,31 +142,36 @@ export function edit(
   const shot = () => metadata.shots[cameraId];
   ui.pivot = () => ui.frame.point;
   ui.report = (message) => (status.textContent = message);
+  ui.fitting = () => fitted.has(cameraId);
+  ui.setFit = (on) => change(() => (on ? fitted.add(cameraId) : fitted.delete(cameraId)));
   ui.target = (target, fit = false) => {
     try {
       const frame = targetFrame(draft, target, model);
       const view = fit ? fitView(camera(), frame, ratio) : null;
       change(() => {
         if (view) Object.assign(camera(), view);
+        if (fit) fitted.add(cameraId);
+        else fitted.delete(cameraId);
+        markPivot();
         shot().target = target;
         if (target.kind === "all" && shot().follow === "rotation") shot().follow = "position";
       });
     } catch (error) {
+      rebuild();
       ui.report(error.message);
     }
   };
-  ui.angle = (name) => ui.motion(null, (v) => angleView(v, ui.frame, name));
+  ui.angle = (name) =>
+    ui.motion(null, (v) => angleView(v, ui.frame, name, ui.fitting() ? ratio : null), true);
   const recover = button("Last valid view", () =>
     ui.motion(null, (v) => Object.assign(v, lastValid.get(cameraId))),
   );
   function checkView() {
-    if (ui.tab !== "Camera" || ui.inspection) return;
+    if (!ui.composing) return;
     const ok = visible(draft, camera(), ratio, model);
     if (ok) lastValid.set(cameraId, viewpoint(camera()));
     recover.hidden = ok || !lastValid.has(cameraId);
-    status.textContent = !ok
-      ? camera().name + " misses every figure. Retarget and reframe, or use Frame all."
-      : "Drag to orbit · Shift-drag to pan · Scroll to zoom";
+    status.textContent = !ok ? camera().name + " misses every figure. Try Frame all." : "";
   }
   ui.finish = (kind) => {
     if (kind && gesture !== kind) return;
@@ -131,7 +179,7 @@ export function edit(
     gesture = null;
     if (kind) checkView();
   };
-  ui.motion = (kind, fn) => {
+  ui.motion = (kind, fn, keepFit = false) => {
     try {
       const v = viewpoint(camera());
       fn(v);
@@ -141,6 +189,8 @@ export function edit(
         remember(false);
         gesture = kind;
       }
+      if (!keepFit) fitted.delete(cameraId);
+      markPivot();
       Object.assign(camera(), v);
       undo.disabled = false;
       redo.disabled = true;
@@ -160,9 +210,12 @@ export function edit(
     ui.finish();
     settleCameras();
     if (!source.length) return;
-    dest.push(snapshot());
-    ({ draft, figureId, cameraId, metadata } = source.pop());
-    ui.inspection = ui.focus = ui.contact = ui.goal = null;
+    const previous = snapshot();
+    dest.push(previous);
+    ({ draft, figureId, cameraId, metadata, fitted } = source.pop());
+    // A wrist edit at close range should undo without losing that inspection.
+    if (cameraId !== previous.cameraId || figureId !== previous.figureId) clearInspection();
+    ui.contact = ui.goal = null;
     rebuild();
   }
   const undo = button("Undo", () => restore(past, future));
@@ -186,7 +239,7 @@ export function edit(
     ui[key] = v;
     rebuild();
   };
-  ui.backgroundTab = () => set("tab", "Background");
+
   ui.cameras = async (saving) => {
     try {
       const { cameraLibrary } = await import("./camera_library.mjs");
@@ -204,6 +257,9 @@ export function edit(
             change(() => {
               Object.assign(camera(), view);
               metadata.shots[cameraId] = shot;
+              fitted.delete(cameraId);
+              enterCamera();
+              markPivot();
             }),
         });
     } catch (e) {
@@ -223,11 +279,89 @@ export function edit(
       status.textContent = error.message;
     }
   };
-  const toolBar = element("div");
-  toolBar.className = "lfgg-line";
-  const caption = element("strong");
-  caption.className = "lfgg-view-title";
-  header.append(caption, undo, redo, toolBar);
+  const poseMode = button("Pose", () => {
+    if (ui.composing) set("composing", false);
+  });
+  const cameraMode = button("Camera", () => {
+    if (ui.inspection) chooseInspection(false);
+    else if (!ui.composing) {
+      enterCamera();
+      rebuild();
+    }
+  });
+  const output = select("Output", [], cameraId, (id) => {
+    ui.endDrag();
+    clearInspection();
+    cameraId = id;
+    rebuild();
+  });
+  const actions = disclosure("Actions");
+  actions.className = "lfgg-actions";
+  const addCamera = button("Add camera", () => {
+    if (ui.inspection) chooseInspection(true);
+    else duplicate("cameras");
+  });
+  header.append(line(poseMode, cameraMode), output, addCamera, actions, line(undo, redo));
+  dialog.addEventListener("pointerdown", (e) => {
+    if (!actions.contains(e.target)) actions.open = false;
+  });
+  actions.addEventListener("focusout", (e) => {
+    if (e.relatedTarget && !actions.contains(e.relatedTarget)) actions.open = false;
+  });
+  function clearInspection() {
+    ui.inspection = ui.focus = null;
+    ui.free = false;
+  }
+  function enterCamera() {
+    clearInspection();
+    ui.composing = true;
+    ui.contact = null;
+    ui.pan = false;
+  }
+  function useInspection(compose) {
+    change(() => {
+      Object.assign(camera(), viewpoint(ui.inspection));
+      fitted.delete(cameraId);
+      if (compose) enterCamera();
+      else clearInspection();
+    });
+  }
+  function chooseInspection(adding) {
+    const prompt = element("dialog");
+    const question = adding ? "Start the new camera from…" : "Keep this inspection?";
+    prompt.className = "lfgg-choice";
+    prompt.setAttribute("aria-label", question);
+    const choose = (name, action) =>
+      button(name, () => {
+        prompt.close();
+        action();
+      });
+    prompt.append(
+      element("strong", question),
+      element(
+        "p",
+        adding
+          ? camera().name + " will stay unchanged."
+          : "Use this view to replace " + camera().name + " in the draft.",
+      ),
+      line(
+        choose("Use this view", () =>
+          adding ? duplicate("cameras", true) : useInspection(true),
+        ),
+        choose((adding ? "Duplicate " : "Return to ") + camera().name, () => {
+          if (adding) duplicate("cameras");
+          else {
+            enterCamera();
+            rebuild();
+          }
+        }),
+      ),
+      button("Keep inspecting", () => prompt.close()),
+    );
+    prompt.onclose = () => prompt.remove();
+    dialog.append(prompt);
+    prompt.showModal();
+  }
   ui.move = (key, point) => {
     const residual = moveTarget(draft, person(), model, key, point, ui);
     ui.goal = { key, residual, id: figureId, selection: ui.joint };
@@ -278,23 +412,89 @@ export function edit(
     });
   }
   function toolbar() {
+    const navigating = ui.composing || ui.free;
     overlay.setAttribute(
       "aria-label",
-      ui.tab === "Camera"
-        ? "Camera viewport. Arrow keys orbit, Shift and arrows pan."
+      navigating
+        ? (ui.composing ? "Camera" : "Inspection") +
+            " viewport. Arrow keys orbit, Shift and arrows pan."
         : "3D pose viewport. Drag joints to pose, Alt for depth. F to focus.",
     );
-    if (ui.tab === "Camera") {
-      toolBar.replaceChildren(button("Pose", () => set("tab", "Body")));
-      if (!ui.inspection)
-        toolBar.prepend(
-          button("Frame all", () => ui.target({ kind: "all" }, true)),
-          recover,
-          button("Save camera", () => ui.cameras(true)),
-          button("My cameras", () => ui.cameras(false)),
+    poseMode.setAttribute("aria-pressed", String(!ui.composing));
+    cameraMode.setAttribute("aria-pressed", String(ui.composing));
+    const toggle = (label, k, active = ui[k], fn = () => set(k, !ui[k])) => {
+      const control = button(label, fn);
+      control.setAttribute("aria-pressed", String(active));
+      return control;
+    };
+    navigation.replaceChildren();
+    inspectionActions.replaceChildren();
+    inspectionActions.hidden = !ui.inspection;
+    if (navigating)
+      navigation.append(
+        toggle("Orbit", "pan", !ui.pan, () => set("pan", false)),
+        toggle("Pan", "pan", ui.pan, () => set("pan", true)),
+      );
+    if (ui.composing) {
+      if (shot().target && shot().target.kind !== "all")
+        navigation.append(
+          button("Reframe " + ui.region.toLowerCase(), () => ui.target(shot().target, true)),
         );
-      return;
+      navigation.append(
+        button("Frame all", () => ui.target({ kind: "all" }, true)),
+        recover,
+      );
+      hint.textContent = ui.pan
+        ? "Drag anywhere to pan · Scroll to zoom"
+        : "Drag to orbit around " +
+          (shot().target?.id
+            ? ui.subject.name + "’s " + ui.region.toLowerCase()
+            : "all figures") +
+          " · Scroll to zoom";
+    } else {
+      const inspect = button(ui.free ? "Resume posing" : "Inspect freely", () => {
+        ui.contact = null;
+        ui.inspect();
+        ui.pan = false;
+        ui.free = !ui.free;
+        if (!ui.free) ui.clean = false;
+        rebuild();
+      });
+      inspect.dataset.lfggFocus = "inspect";
+      navigation.append(
+        inspect,
+        button("Inspect " + jointLabel(ui.joint).toLowerCase(), focusJoint),
+      );
+      if (ui.inspection)
+        inspectionActions.append(
+          button("Use view for " + camera().name, () => useInspection(false)),
+          button("Return to " + camera().name, () => {
+            clearInspection();
+            rebuild();
+          }),
+        );
+      if (ui.inspection)
+        navigation.append(
+          button("Frame all", () => {
+            try {
+              const group = targetFrame(draft, { kind: "all" }, model);
+              Object.assign(ui.inspection, fitView(ui.inspection, group, ratio));
+              ui.focus = group.point;
+              rebuild();
+            } catch (error) {
+              ui.report(error.message);
+            }
+          }),
+        );
+      hint.textContent = ui.free
+        ? "Drag anywhere to " + (ui.pan ? "pan" : "orbit") + " · Scroll to zoom"
+        : ui.clean
+          ? "Handles hidden · Drag to inspect"
+          : "Drag a joint to pose · Drag empty space to inspect";
     }
+    navigation.append(hint);
+    ui.cursor();
+    if (ui.composing) return;
     const choice = (label, options, k) =>
       select(
         label,
@@ -302,20 +502,16 @@ export function edit(
         ui[k],
         (v) => set(k, v),
       );
-    const toggle = (name, k) => {
-      const e = button(name, () => set(k, !ui[k]));
-      e.setAttribute("aria-pressed", String(ui[k]));
-      return e;
+    return {
+      pose: [
+        line(
+          choice("Tool", ["Direct", "Move", "Rotate"], "tool"),
+          choice("Space", ["Local", "World"], "space"),
+        ),
+        line(toggle("Symmetry", "mirror"), button("Reset joint", resetJoint)),
+      ],
+      display: [line(toggle("Skeleton", "skeleton"), toggle("X-ray", "xray"))],
     };
-    toolBar.replaceChildren(
-      choice("Tool", ["Direct", "Move", "Rotate"], "tool"),
-      choice("Space", ["Local", "World"], "space"),
-      toggle("Skeleton", "skeleton"),
-      toggle("X-ray", "xray"),
-      toggle("Symmetry", "mirror"),
-      button("Focus", focusJoint),
-      button("Reset joint", resetJoint),
-    );
   }
   overlay.tabIndex = 0;
   overlay.onkeydown = (e) => {
@@ -325,8 +521,14 @@ export function edit(
       (e.shiftKey ? redo : undo).click();
       return;
     }
-    if (ui.tab === "Camera") {
-      if (ui.inspection || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (ui.free && key === "f") {
+      e.preventDefault();
+      focusJoint();
+      return;
+    }
+    if (ui.composing || ui.free) {
+      ui.cursor(e.shiftKey);
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
       const step = {
         arrowleft: [-1, 0],
         arrowright: [1, 0],
@@ -336,11 +538,18 @@ export function edit(
       if (step) {
         e.preventDefault();
         const [x, y] = step;
-        ui.motion(null, (v) =>
+        const pivot = ui.composing
+          ? ui.pivot()
+          : (ui.focus ?? add(person().position, [0, person().height / 2, 0]));
+        const move = (v) =>
           e.shiftKey
-            ? pan(v, ui.pivot(), x * 5, y * 5, overlay.clientHeight)
-            : orbit(v, ui.pivot(), -x * 2, -y * 2),
-        );
+            ? pan(v, pivot, x * 5, y * 5, overlay.clientHeight)
+            : orbit(v, pivot, -x * 2, -y * 2);
+        if (ui.composing) ui.motion(null, move);
+        else {
+          move(ui.inspection);
+          paint();
+        }
       }
       return;
     }
@@ -390,6 +599,7 @@ export function edit(
   };
   footer.append(
     status,
+    element("span", "Apply saves the whole draft"),
     button("Cancel", () => dialog.close()),
     button("Apply", () => {
       try {
@@ -399,8 +609,8 @@ export function edit(
         const lost = draft.cameras.find((c) => !visible(draft, c, ratio, model));
         if (lost) {
           cameraId = lost.id;
-          ui.inspection = ui.focus = ui.contact = null;
-          set("tab", "Camera");
+          enterCamera();
+          rebuild();
           return;
         }
         apply(draft, metadata, cameraId);
@@ -424,10 +634,14 @@ export function edit(
   function paint() {
     if (!dialog.open) return;
     caption.textContent = ui.inspection
-      ? "Inspecting · output unchanged"
-      : ui.tab === "Camera"
-        ? "Editing " + camera().name
-        : "Pose Studio · " + camera().name;
+      ? "Inspecting · " + camera().name + " unchanged"
+      : ui.composing
+        ? "Editing " + camera().name + " · Draft"
+        : "Posing · " + jointLabel(ui.joint) + " · " + camera().name;
+    outside.textContent =
+      ui.composing && shot().target && !pivotInFrame(camera(), ui.pivot(), ratio)
+        ? ui.region + " outside frame"
+        : "";
     ui.syncView?.();
     const width = Math.min(stage.clientWidth, stage.clientHeight * ratio);
     frame.style.width = width + "px";
@@ -448,166 +662,190 @@ export function edit(
       status.textContent = error.message;
     }
   }
+  const entries = (items) => items.map((o) => [o.id, o.name]);
+  function duplicate(kind, useView = false) {
+    const figures = kind === "figures",
+      items = draft[kind];
+    if (items.length >= (figures ? 6 : 8)) {
+      status.textContent = figures
+        ? "A scene holds up to six figures."
+        : "A scene holds up to eight cameras.";
+      return;
+    }
+    change(() => {
+      const copy = structuredClone(figures ? person() : camera());
+      const sourceId = copy.id;
+      copy.id = (figures ? "f" : "c") + crypto.randomUUID();
+      copy.name = (figures ? "Figure " : "Camera ") + (items.length + 1);
+      if (figures) {
+        figureId = copy.id;
+        copy.position[0] += 0.56;
+        for (const pin of Object.values(copy.pins)) pin[0] += 0.56;
+        copy.gaze[0] += 0.56;
+        for (const plant of Object.values(copy.plants)) plant.point[0] += 0.56;
+        for (const [key, c] of Object.entries(copy.contacts)) {
+          if (c.id === sourceId) c.id = copy.id;
+          else delete copy.contacts[key];
+        }
+      } else {
+        metadata.shots[copy.id] = structuredClone(shot());
+        if (useView) Object.assign(copy, viewpoint(ui.inspection));
+        else if (ui.fitting()) fitted.add(copy.id);
+        cameraId = copy.id;
+        enterCamera();
+      }
+      items.push(copy);
+    });
+  }
+  function remove(kind) {
+    const items = draft[kind],
+      figures = kind === "figures";
+    const control = button(figures ? "Remove figure" : "Remove camera", () =>
+      change(() => {
+        if (items.length === 1) return;
+        items.splice(items.indexOf(figures ? person() : camera()), 1);
+        if (figures) {
+          figureId = items[0].id;
+          ui.contact = null;
+          for (const f of items)
+            for (const [key, c] of Object.entries(f.contacts))
+              if (!items.some((other) => other.id === c.id)) delete f.contacts[key];
+        } else {
+          delete metadata.shots[cameraId];
+          fitted.delete(cameraId);
+          cameraId = items[0].id;
+          clearInspection();
+        }
+      }),
+    );
+    control.disabled = items.length === 1;
+    return control;
+  }
+  function cameraActions() {
+    const rename = element("input");
+    rename.maxLength = 64;
+    rename.value = camera().name;
+    rename.setAttribute("aria-label", "View name");
+    const saveName = () => {
+      const name = rename.value.trim();
+      if (!name) return rename.focus();
+      actions.open = false;
+      if (name !== camera().name) change(() => (camera().name = name));
+      actions.firstElementChild.focus();
+    };
+    rename.onkeydown = (e) => {
+      if (e.key === "Enter") saveName();
+    };
+    const menu = element("div");
+    menu.append(
+      rename,
+      button("Rename camera", saveName),
+      button("Save as preset", () => ui.cameras(true)),
+      element("span", "Saves immediately in this browser."),
+      button("My cameras", () => ui.cameras(false)),
+      remove("cameras"),
+    );
+    menu.addEventListener("click", (e) => {
+      if (e.target.tagName === "BUTTON") {
+        actions.open = false;
+        actions.firstElementChild.focus();
+      }
+    });
+    actions.replaceChildren(element("summary", "Actions"), menu);
+  }
+  function poseTools(tools) {
+    tools.figure = select("Figure", entries(draft.figures), figureId, (id) => {
+      figureId = id;
+      ui.contact = null;
+      ui.focus = null;
+      rebuild();
+    });
+    tools.figures = disclosure(
+      "Manage figures",
+      button("Add figure", () => {
+        if (draft.figures.length === 6) {
+          status.textContent = "A scene holds up to six figures.";
+          return;
+        }
+        change(() => {
+          const f = neutral(draft.figures.length);
+          f.position[0] = person().position[0] + 0.56;
+          draft.figures.push(f);
+          figureId = f.id;
+        });
+      }),
+      button("Duplicate figure", () => duplicate("figures")),
+      remove("figures"),
+    );
+    tools.importPhotos = button("Import photos", () =>
+      review(dialog, draft, model, metadata, (figures, selection, name, estimate) =>
+        change(() => {
+          clearInspection();
+          ui.inspection = estimate ? { ...structuredClone(camera()), ...estimate } : null;
+          draft.figures = figures;
+          figureId = selection[0].target ?? selection[0].figure.id;
+          metadata.label = name;
+          for (const entry of selection) {
+            const id = entry.target ?? entry.figure.id;
+            metadata.measurements = metadata.measurements.filter((item) => item.id !== id);
+            metadata.measurements.push(
+              record(
+                figures.find((f) => f.id === id),
+                entry.status,
+                model,
+              ),
+            );
+          }
+        }),
+      ),
+    );
+  }
+  const expanded = new Set();
   function rebuild() {
     ui.endDrag();
     ui.finish();
     const warning = settleCameras();
-    const switching = dialog.classList.contains("lfgg-composing") !== (ui.tab === "Camera");
-    dialog.classList.toggle("lfgg-composing", ui.tab === "Camera");
-    if (switching) list.scrollTop = controls.scrollTop = workspace.scrollTop = 0;
-    const toolbarFocus = [...toolBar.querySelectorAll("button,select")].indexOf(
-      document.activeElement,
-    );
-    toolbar();
-    if (toolbarFocus >= 0)
-      toolBar.querySelectorAll("button,select")[toolbarFocus]?.focus({ preventScroll: true });
+    const switching = dialog.classList.contains("lfgg-composing") !== ui.composing;
+    dialog.classList.toggle("lfgg-composing", ui.composing);
     const focused = document.activeElement;
-    const container = list.contains(focused) ? list : controls;
-    const fields = () => [...container.querySelectorAll("input,button,select")];
-    const index = fields().indexOf(focused);
-    const focusLabel = focused?.getAttribute("aria-label");
+    const fields = () => [...dialog.querySelectorAll("input,button,select,summary")];
+    const identity = (el) =>
+      el.dataset.lfggFocus ??
+      el.getAttribute("aria-label") ??
+      el.labels?.[0]?.textContent ??
+      el.textContent;
+    const oldFields = fields();
+    const key = oldFields.includes(focused) ? identity(focused) : null;
+    const index =
+      key == null ? -1 : oldFields.filter((el) => identity(el) === key).indexOf(focused);
+    for (const item of controls.querySelectorAll("details")) {
+      const title = item.firstElementChild.textContent;
+      if (item.open) expanded.add(title);
+      else expanded.delete(title);
+    }
+    const scroll = switching ? 0 : controls.scrollTop;
     undo.disabled = !past.length;
     redo.disabled = !future.length;
-    status.textContent = background ? "Run to see the composite in Preview Image" : "";
-    const entries = (items) => items.map((o) => [o.id, o.name]);
-    function duplicate(kind) {
-      const figures = kind === "figures",
-        items = draft[kind];
-      if (items.length >= (figures ? 6 : 8)) {
-        status.textContent = figures
-          ? "A scene holds up to six figures."
-          : "A scene holds up to eight cameras.";
-        return;
-      }
-      change(() => {
-        const copy = structuredClone(figures ? person() : camera());
-        const sourceId = copy.id;
-        copy.id = (figures ? "f" : "c") + crypto.randomUUID();
-        copy.name = (figures ? "Figure " : "Camera ") + (items.length + 1);
-        if (figures) {
-          figureId = copy.id;
-          copy.position[0] += 0.56;
-          for (const pin of Object.values(copy.pins)) pin[0] += 0.56;
-          copy.gaze[0] += 0.56;
-          for (const plant of Object.values(copy.plants)) plant.point[0] += 0.56;
-          for (const [key, c] of Object.entries(copy.contacts)) {
-            if (c.id === sourceId) c.id = copy.id;
-            else delete copy.contacts[key];
-          }
-        } else {
-          metadata.shots[copy.id] = structuredClone(shot());
-          cameraId = copy.id;
-          ui.inspection = ui.focus = null;
-        }
-        items.push(copy);
-      });
-    }
-    function remove(kind) {
-      const items = draft[kind],
-        figures = kind === "figures";
-      const control = button(figures ? "Remove figure" : "Remove camera", () =>
-        change(() => {
-          if (items.length === 1) return;
-          items.splice(items.indexOf(figures ? person() : camera()), 1);
-          if (figures) {
-            figureId = items[0].id;
-            ui.contact = null;
-            for (const f of items)
-              for (const [key, c] of Object.entries(f.contacts))
-                if (!items.some((other) => other.id === c.id)) delete f.contacts[key];
-          } else {
-            delete metadata.shots[cameraId];
-            cameraId = items[0].id;
-            ui.inspection = null;
-          }
-        }),
-      );
-      control.disabled = items.length === 1;
-      return control;
-    }
-    list.replaceChildren(
-      ...(ui.tab === "Camera"
-        ? []
-        : [
-            element("strong", "Figures"),
-            select("Figure", entries(draft.figures), figureId, (id) => {
-              figureId = id;
-              ui.contact = null;
-              ui.focus = null;
-              rebuild();
-            }),
-            button("Add figure", () => {
-              if (draft.figures.length === 6) {
-                status.textContent = "A scene holds up to six figures.";
-                return;
-              }
-              change(() => {
-                const f = neutral(draft.figures.length);
-                f.position[0] = person().position[0] + 0.56;
-                draft.figures.push(f);
-                figureId = f.id;
-              });
-            }),
-            button("Duplicate figure", () => duplicate("figures")),
-            remove("figures"),
-            button("Import photos", () =>
-              review(dialog, draft, model, metadata, (figures, selection, name, estimate) =>
-                change(() => {
-                  ui.inspection = estimate
-                    ? { ...structuredClone(camera()), ...estimate }
-                    : null;
-                  draft.figures = figures;
-                  figureId = selection[0].target ?? selection[0].figure.id;
-                  metadata.label = name;
-                  for (const entry of selection) {
-                    const id = entry.target ?? entry.figure.id;
-                    metadata.measurements = metadata.measurements.filter(
-                      (item) => item.id !== id,
-                    );
-                    metadata.measurements.push(
-                      record(
-                        figures.find((f) => f.id === id),
-                        entry.status,
-                        model,
-                      ),
-                    );
-                  }
-                }),
-              ),
-            ),
-          ]),
-      element("strong", "Output cameras"),
-      select("Camera", entries(draft.cameras), cameraId, (id) => {
-        ui.endDrag();
-        cameraId = id;
-        ui.focus = null;
-        ui.inspection = null;
-        rebuild();
-      }),
-      ...(ui.tab === "Camera"
-        ? []
-        : [
-            button("Camera", () => {
-              ui.contact = null;
-              set("tab", "Camera");
-            }),
-          ]),
-      line(
-        button("Add camera", () => duplicate("cameras")),
-        remove("cameras"),
-      ),
+    status.textContent = "";
+    output.lastElementChild.replaceChildren(
+      ...draft.cameras.map((c) => new Option(c.name, c.id)),
     );
+    output.lastElementChild.value = cameraId;
+    cameraActions();
     ui.shot = shot();
-    if (ui.tab === "Camera") {
+    ui.subject = draft.figures.find((f) => f.id === shot().target?.id) ?? person();
+    if (ui.composing) {
       const t = shot().target;
-      ui.subject = draft.figures.find((f) => f.id === t?.id) ?? person();
+      ui.region = t?.joint ? jointLabel(t.joint) : targets[t?.kind ?? "all"];
       ui.subjects = entries(draft.figures);
       ui.joints = Object.keys(skeleton(ui.subject, model)).filter((k) => k !== "root");
       ui.frame = targetFrame(draft, t ?? { kind: "all" }, model);
     }
+    const tools = toolbar();
+    if (!ui.composing) poseTools(tools);
     inspect({
       panel: controls,
-      list,
+      tools,
       draft,
       p: person(),
       c: camera(),
@@ -620,7 +858,7 @@ export function edit(
     });
     metadata.measurements = restoreMeasurements(draft.figures, metadata.measurements, model);
     const entry = metadata.measurements.find((m) => m.id === figureId);
-    if (entry) {
+    if (entry && !ui.composing) {
       const details = element("details");
       const states = new Set(Object.values(entry.joints).map((j) => j.state));
       const label = states.has("Edited")
@@ -652,18 +890,17 @@ export function edit(
           ),
         );
       controls.append(details);
-    }
-    if (entry) {
       const floor = Math.min(
         ...draft.figures.flatMap((f) => {
           const b = skeleton(f, model);
           return [b.leftHeel.point[1], b.rightHeel.point[1]];
         }),
       );
-      list.append(element("span", "Estimated floor Y · " + floor.toFixed(3) + " m"));
+      controls.append(element("span", "Estimated floor Y · " + floor.toFixed(3) + " m"));
     }
-    if (metadata.label) list.append(element("span", "Relink · " + metadata.label));
-    if (ui.tab === "Background") {
+    if (metadata.label && !ui.composing)
+      controls.append(element("span", "Relink · " + metadata.label));
+    if (ui.composing) {
       const input = element("input");
       input.type = "file";
       input.accept = "image/jpeg,image/png";
@@ -684,9 +921,9 @@ export function edit(
           status.textContent = error.message;
         }
       };
-      controls.append(element("strong", "Local preview guide"), input);
+      ui.crop.append(element("strong", "Local preview guide"), input);
       if (guide)
-        controls.append(
+        ui.crop.append(
           button("Clear guide", () => {
             guideRevision++;
             guide.close();
@@ -694,33 +931,45 @@ export function edit(
             rebuild();
           }),
         );
+      ui.crop.append(
+        button("Done with crop", () => {
+          ui.crop.open = false;
+          ui.crop.firstElementChild.focus();
+        }),
+      );
     }
-    if (guide) list.append(element("strong", "Local guide · preview only"));
-    const help = element("details");
-    help.append(
-      element("summary", "Viewport shortcuts"),
+    notice.textContent = [
+      options.unresolved && "Linked size unresolved. Using local dimensions.",
+      guide && "Local guide · preview only",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const help = disclosure(
+      "Viewport shortcuts",
       element(
         "p",
-        ui.tab === "Camera"
-          ? "Drag or use arrows to orbit. Shift pans. Wheel adjusts the lens. Distance changes perspective. Ctrl or ⌘ Z undoes an edit."
+        ui.composing
+          ? "Choose Orbit or Pan and drag. Arrows orbit, Shift-arrows pan. Fit adjusts framing on angle changes. Wheel adjusts the lens. Distance changes perspective. Ctrl or ⌘ Z undoes an edit."
           : "Drag skin to pose or empty space to orbit. Shift pans. Alt changes depth. Q direct · W move · R rotate · F focus · H hide · X X-ray · Backspace reset. Arrow keys adjust selection, Alt for Z, Shift for fine steps.",
       ),
     );
-    list.append(help);
+    controls.append(help);
     checkView();
     if (warning) ui.report(warning);
-    if (ui.tab === "Camera" && background && !guide)
+    if (ui.composing && background && !guide)
       controls.append(element("p", "Run to see the connected background."));
-    if (options.unresolved)
-      list.prepend(element("strong", "Linked size unresolved. Using local dimensions."));
+    for (const item of controls.querySelectorAll("details"))
+      item.open = expanded.has(item.firstElementChild.textContent);
+    controls.scrollTop = scroll;
     paint();
-    if (index >= 0 && !focused.isConnected) {
-      const replacement =
-        (focusLabel && fields().find((f) => f.getAttribute("aria-label") === focusLabel)) ||
-        (switching ? overlay : fields()[index]);
-      (replacement && !replacement.disabled ? replacement : undo).focus({
-        preventScroll: true,
-      });
+    if (focused.disabled) {
+      (focused === undo ? redo : focused === redo ? undo : overlay).focus();
+    } else if (index >= 0 && !focused.isConnected) {
+      const replacement = fields().filter((el) => identity(el) === key)[index];
+      (replacement && !replacement.disabled && replacement.getClientRects().length
+        ? replacement
+        : overlay
+      ).focus();
     }
   }
   const observer = new ResizeObserver(paint);
@@ -729,6 +978,7 @@ export function edit(
     ui.finish();
     dialog.querySelector("dialog[open]")?.close();
     guide?.close();
+    clearTimeout(markerTimer);
     observer.disconnect();
     dispose(view);
     dialog.remove();

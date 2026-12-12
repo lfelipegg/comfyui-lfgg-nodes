@@ -3,11 +3,11 @@
 Open **Edit scene** and pick a figure on the canvas or in the list. Select
 skin near a joint to reveal its chain. Choose **Hand** for individual fingers
 and fingertips, or **Face** for the gaze target and expressions. Turning the
-head leaves the gaze target in place. Use **Focus** for a close view.
+head leaves the gaze target in place. Choose **Inspect left wrist** or press F to see the selected joint up close.
 
 ## Browse and reuse poses
 
-Under **Body**, choose **Browse poses**. Search the 448 built-ins by name
+Under **Pose**, choose **Browse poses**. Search the 448 built-ins by name
 or tag. Search for `collection 2` to browse the latest 224, `grip` for hand
 shapes or `duet` for partner dances. Combine
 style, figure count, region, support and full or partial filters. Select
@@ -69,7 +69,7 @@ JSON** directly. Built-ins and applied workflows need no personal library.
 - **Symmetry** reflects edits across the figure. **Mirror left side** or
   **Mirror right side** copies joint rotations once. World anchors remain
   independent and can prevent an exact match.
-- Use **Skeleton**, **X-ray** and **Handle size** to work through overlapping
+- Open **Display and inspection** for **Skeleton**, **X-ray** and **Handle size** to work through overlapping
   limbs. **Hide handles** gives a clean inspection view.
 
 ## Hold a pose
@@ -94,28 +94,41 @@ and section boundaries can show around the shoulders and hips.
 
 ## Compose a camera
 
-For a portrait that leaves Front alone, choose **Add camera → Camera**.
-To adjust an existing shot, select it under **Preview camera** on the node
-and choose **Edit camera**. Check the name above the frame. You can switch
-cameras without losing draft edits. **Apply** saves them together and
-previews the active camera. A run during editing uses the previous Apply.
+For a second portrait, choose **Add camera → Face → ¾ left → Apply**.
+**Add camera** copies the selected output and enters Camera mode. Front
+keeps its shot and its wires. To edit an existing view, select it under
+**Preview camera** on the node and choose **Edit camera**.
 
-1. Choose **Subject → Face → Three-quarter left**. The framing buttons fit
-   the selected figure, waist up, face, hand or selected joint. **Frame all**
-   fits the group. Fits keep the lens when possible and widen it if needed
-   to stay within the camera position limits.
-2. Drag over the figure to orbit. Shift-drag to pan. With the frame focused,
-   arrows orbit and Shift-arrows pan. Angle buttons use the figure's facing
-   or the scene axes for a group. They level roll and keep the target where
-   you placed it in the frame.
-3. Scroll or use **Lens zoom** to adjust vertical field of view from 5° to
-   120°. Smaller values zoom in. **Distance** moves along the subject ray
-   at a fixed lens angle. Type exact meters or degrees in the inspector.
-4. **Retarget** changes the pivot without moving the camera. **Subject**
-   and **Joint** also change the pivot. **Reframe** centers and fits it.
-   Check the frame for obstructions. A partially visible figure is valid.
-   If any view misses the scene, Apply opens that camera for recovery.
-   Try **Last valid view** when available or **Frame all**.
+1. Pick a **Subject** by name, even if another figure hides it. Choose
+   **Full body**, **Waist up**, **Face**, a hand or **Joint…** to fit it.
+   **Frame all** fits the group. A small cross briefly marks the point
+   the camera turns around. It stays out of the rendered image.
+2. Choose an angle. **More…** reveals side, back, high, low and overhead
+   views. With **Fit** checked, the camera fits the posed region at the
+   new angle with a 5% margin. It widens the lens only if needed to stay
+   within position limits. Undo reverses the angle and fit together.
+3. Drag anywhere in the image to **Orbit** around the target. Choose
+   **Pan** and drag to place it off center. Shift-drag also pans.
+   With the frame focused, arrows orbit and Shift-arrows pan.
+4. Move **Distance** toward **Closer** to change perspective while
+   keeping the target in the same spot. Scroll or move **Lens** toward
+   **Tight** to zoom from a fixed position. Lens changes the vertical
+   field of view from 5° to 120° and can push the target offscreen.
+5. **Apply** saves the whole draft and previews the selected output.
+   Queueing before Apply uses the previously saved scene. **Actions**
+   includes rename, remove and camera presets.
+
+Manual camera edits turn Fit off so the next angle keeps your placement.
+**Reframe left hand**, for example, brings the hand back and restores
+Fit. Fit is temporary per camera and starts off on load and preset use.
+Switching cameras, resizing and following never refit the shot.
+
+For exact position and rotation, open **Precision and follow**.
+**Change pivot only** sets the orbit point without moving the camera.
+An outside-frame warning refers to that point. Check for obstructions
+visually. A partial crop is valid. If a camera misses every figure,
+Apply opens that shot for recovery. Try **Last valid view** when
+available or **Frame all**.
 
 The rectangle uses the aligned local output ratio. Linked size inputs may
 change framing when the graph runs. The CPU renderer makes the final
@@ -137,7 +150,7 @@ figures must update any cameras they want to follow.
 
 ### My cameras
 
-**Save camera** writes immediately to this browser profile and ComfyUI
+**Actions → Save as preset** writes immediately to this browser profile and ComfyUI
 origin. A **Subject-relative** preset adapts to the destination subject,
 orientation and aspect ratio. It preserves relative distance, screen
 placement, field of view and follow. **Exact** restores the world view
@@ -156,16 +169,21 @@ Cancel. Export one, selected or all before clearing browser data.
 Import never changes the scene. Backups use version 1 UTF-8 JSON, up to
 512 KiB, 512 entries and 64 characters per name. They contain no image,
 guide, capture files, output links or source figure IDs. If storage is
-unavailable or full, use **Save camera → Export JSON**.
+unavailable or full, use **Save as preset → Export JSON**.
 
 ## Inspect while posing
 
-Drag empty space to orbit, Shift-drag to pan and scroll to change field of
-view. Navigation starts a temporary inspection view. **Return to camera**
-discards it. **Copy view to camera** updates the selected output in the draft.
-Entering **Camera** during inspection offers **Use this view** or a return
-to the named camera. Switching cameras discards a temporary inspection.
-Apply never copies an inspection automatically.
+Drag empty space to orbit, Shift-drag to pan or scroll to zoom a temporary
+view. For close-ups choose **Inspect freely**. Even over skin, drags now
+navigate. **Frame all** fits the group in this temporary view. Choose
+**Resume posing** to edit joints at the same viewpoint.
+
+For Front, **Use view for Front** copies the view into the draft and
+**Return to Front** discards it. The buttons name the selected output.
+Entering **Camera** offers the same choice. **Add camera** lets you use
+the inspection for a new shot or duplicate the selected camera. Escape
+keeps you inspecting. Switching outputs discards inspection. Apply never
+copies it automatically.
 
 | With the viewport focused | Action |
 | --- | --- |
@@ -195,7 +213,8 @@ a missing camera blocks its consumer. Combined output area is limited to
 
 ## Align a background
 
-Choose **Background** to pan or zoom the cover crop. A local preview guide
+Choose **Camera → Background crop** to pan or zoom the cover crop.
+**Done with crop** returns to the same shot. A local preview guide
 stays in the open editor. Only the connected IMAGE reaches the renderer.
 Run the graph to check the actual composite in Preview Image.
 

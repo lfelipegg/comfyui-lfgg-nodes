@@ -4,7 +4,7 @@ const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1366, height: 860 } });
   page.setDefaultTimeout(10000);
-  const origin = "http://127.0.0.1:8292";
+  const origin = "http://127.0.0.1:" + Number(process.argv[2] ?? 8292);
   const unexpected = [];
   let reviewing = false;
   await page.route("**/*", (route) => {
@@ -73,16 +73,23 @@ try {
   await page.getByText("Person 3", { exact: true }).waitFor();
   await page.screenshot({ path: "review.png" });
   await button("Use selected").click();
+  await button("Use view for Front").waitFor();
+  await button("Add camera").click();
+  await button("Keep inspecting").click();
+  await button("Return to Front").waitFor();
   assert.deepEqual(await state(), original);
   await button("Apply").click();
   const applied = await state();
   assert.equal(JSON.parse(applied.scene).figures.length, 4);
   assert.deepEqual(unexpected, []);
   reviewing = false;
-  await page.evaluate(() => app.loadGraphData(JSON.parse(JSON.stringify(app.graph.serialize()))));
+  await page.evaluate(() =>
+    app.loadGraphData(JSON.parse(JSON.stringify(app.graph.serialize()))),
+  );
   assert.deepEqual(await state(), applied);
   const metadata = await page.evaluate((id) => {
-    const { lfggMeasurements: m, lfggCaptureLabel: label } = app.graph.getNodeById(id).properties;
+    const { lfggMeasurements: m, lfggCaptureLabel: label } =
+      app.graph.getNodeById(id).properties;
     return [label, m.length, m[0].joints.leftHip.state];
   }, id);
   assert.deepEqual(metadata, ["Sprint", 3, "Estimated"]);
@@ -110,7 +117,9 @@ try {
   const buffer = await readFile("worker/sprint.jpg");
   await page
     .getByLabel("Local photos")
-    .setInputFiles(["a.jpg", "b.jpg"].map((name) => ({ name, mimeType: "image/jpeg", buffer })));
+    .setInputFiles(
+      ["a.jpg", "b.jpg"].map((name) => ({ name, mimeType: "image/jpeg", buffer })),
+    );
   const views = ["a", "b"].map((id, i) => ({
     id,
     image: id + ".jpg",
@@ -129,13 +138,11 @@ try {
     ],
     t: [-0.6 * i, 1, 3],
   }));
-  await page
-    .getByLabel("Calibration")
-    .setInputFiles({
-      name: "capture.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify({ version: 1, units: "m", views })),
-    });
+  await page.getByLabel("Calibration").setInputFiles({
+    name: "capture.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ version: 1, units: "m", views })),
+  });
   await button("Analyze locally").click();
   await page.getByText(/confirm synchronization/).waitFor();
   await page.getByLabel("Same instant or unchanged pose").check();

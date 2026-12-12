@@ -1,6 +1,6 @@
 import { modes } from "./follow.mjs";
-import { anglesByName, targets } from "./framing.mjs";
-import { angles, dolly, orbit, orient, orientation, viewpoint } from "./camera.mjs";
+import { anglesByName, matchesAngle, targets } from "./framing.mjs";
+import { angles, dolly, orbit, orient, orientation } from "./camera.mjs";
 import { plant, heelLift, pose, sideOf, plantNearby, followContacts } from "./posing.mjs";
 import {
   distance,
@@ -31,7 +31,11 @@ export function element(tag, text) {
       if (event.key !== "Escape" || !e.open || e.querySelector("dialog[open]")) return;
       event.stopPropagation();
       event.preventDefault();
-      e.close();
+      const actions = e.querySelector(":scope > header .lfgg-actions[open]");
+      if (actions) {
+        actions.open = false;
+        actions.firstElementChild.focus();
+      } else e.close();
     };
     window.addEventListener("keydown", dismiss, true);
     e.addEventListener("close", () => window.removeEventListener("keydown", dismiss, true), {
@@ -62,6 +66,12 @@ export function line(...children) {
   row.className = "lfgg-line";
   row.append(...children);
   return row;
+}
+
+export function disclosure(title, ...children) {
+  const details = element("details");
+  details.append(element("summary", title), ...children);
+  return details;
 }
 
 function field(label, value, action, min, max, step = 0.01) {
@@ -115,7 +125,7 @@ function preset(p, name) {
 
 export function inspect({
   panel,
-  list,
+  tools,
   draft,
   p,
   c,
@@ -157,30 +167,28 @@ export function inspect({
         rebuild();
       },
     );
-  const tabs = mode("Edit", ["Body", "Joint", "Hand", "Face", "Camera", "Background"], "tab");
-  const name = field("View name", c.name, (v) => change(() => (c.name = v)));
-  const copy = () =>
-    change(() => {
-      Object.assign(c, viewpoint(ui.inspection));
-      ui.focus = ui.inspection = null;
-    });
   ui.syncView = null;
-  if (ui.tab === "Camera") {
-    list.append(name);
-    panel.replaceChildren(tabs);
-    if (ui.inspection) {
-      panel.append(
-        element("strong", "Keep this inspection?"),
-        element("p", "Apply keeps the output unchanged unless you use this view."),
-        button("Use this view", copy),
-        button("Return to " + c.name, () => {
-          ui.focus = ui.inspection = null;
-          rebuild();
-        }),
-      );
-    } else cameraControls(panel, list, c, ui);
+  if (ui.composing) {
+    panel.replaceChildren();
+    cameraControls(panel, c, ui);
+    const crop = c.background;
+    ui.crop = disclosure(
+      "Background crop",
+      element(
+        "p",
+        background
+          ? "Run to see the composite in Preview Image."
+          : "Connect an IMAGE to use a background.",
+      ),
+      number("Zoom", crop, "zoom", 1, 16, change, 0.1),
+      number("Pan X", crop, "x", 0, 1, change, 0.05),
+      number("Pan Y", crop, "y", 0, 1, change, 0.05),
+      button("Reset crop", () => change(() => (c.background = { x: 0.5, y: 0.5, zoom: 1 }))),
+    );
+    panel.append(ui.crop);
     return;
   }
+  const tabs = mode("Edit", ["Body", "Joint", "Hand", "Face"], "tab");
   const center = add(p.position, [0, p.height * 0.5, 0]);
 
   const navigate = (fn) => {
@@ -189,26 +197,18 @@ export function inspect({
     fn(ui.inspection);
     rebuild();
   };
-  list.append(
-    name,
+  const display = disclosure(
+    "Display and inspection",
+    ...tools.display,
     line(
       button("Side view", () => navigate((v) => orbit(v, center, 90))),
       button("Front view", () =>
-        navigate((view) => {
-          view.rotation = [...identity];
-          view.position = add(center, [0, 0, Math.hypot(...sub(center, view.position))]);
+        navigate((v) => {
+          v.rotation = [...identity];
+          v.position = add(center, [0, 0, Math.hypot(...sub(center, v.position))]);
         }),
       ),
     ),
-    button(ui.inspection ? "Return to camera" : "Inspect freely", () => {
-      ui.focus = null;
-      ui.inspection = ui.inspection ? null : structuredClone(c);
-      rebuild();
-    }),
-  );
-  if (ui.inspection) list.append(button("Copy view to camera", copy));
-  list.append(
-    element("strong", "Framing"),
     field(
       "Vertical FOV",
       view.fov,
@@ -228,7 +228,7 @@ export function inspect({
       rebuild();
     }),
   );
-  list.append(
+  display.append(
     field(
       "Handle size",
       ui.size,
@@ -246,7 +246,8 @@ export function inspect({
     control.setAttribute("aria-pressed", String(value));
     return control;
   };
-  list.append(
+  const floor = disclosure(
+    "Floor and feet",
     toggle("Auto plant feet", draft.autoPlant, () =>
       change(() => {
         draft.autoPlant = !draft.autoPlant;
@@ -270,12 +271,19 @@ export function inspect({
       100,
     ),
   );
+  tools.figures.append(field("Name", p.name, (v) => change(() => (p.name = v))));
   panel.replaceChildren(
-    field("Name", p.name, (v) => change(() => (p.name = v))),
+    tools.figure,
+    line(
+      button("Browse poses", () => ui.library("Browse poses")),
+      button("Save pose", () => ui.library("Save pose")),
+    ),
+    tools.figures,
+    tools.importPhotos,
     tabs,
+    ...tools.pose,
   );
   if (ui.tab === "Body") {
-    panel.append(element("strong", "Pose"));
     const pose = (name) =>
       button(name, () => {
         if (
@@ -298,11 +306,6 @@ export function inspect({
       line(pose("Stand"), pose("Sit")),
       line(pose("Crouch"), pose("Reach")),
       button("Fit to floor", () => ui.library("Fit to floor", p)),
-      line(
-        button("Browse poses", () => ui.library("Browse poses")),
-        button("Save pose", () => ui.library("Save pose")),
-      ),
-      element("strong", "Proportions"),
     );
     const shape = (name, values) =>
       button(name, () =>
@@ -310,7 +313,8 @@ export function inspect({
           [p.height, p.build, p.shoulders, p.hips] = values;
         }),
       );
-    panel.append(
+    const proportions = disclosure(
+      "Proportions",
       line(
         shape("Neutral", [1.76, 1, 1, 1]),
         shape("Broad", [1.86, 1.16, 1.15, 1]),
@@ -321,8 +325,11 @@ export function inspect({
       number("Shoulders", p, "shoulders", 0.55, 1.6),
       number("Hips", p, "hips", 0.55, 1.6),
     );
-    vector(panel, "Placement", p.position);
-    panel.append(
+    panel.append(proportions);
+    const placement = disclosure("Placement");
+    vector(placement, "Position", p.position);
+    panel.append(placement);
+    placement.append(
       line(
         ...[-15, 15].map((d) =>
           button("Turn " + d + "°", () =>
@@ -377,6 +384,7 @@ export function inspect({
             () => {
               if (contact) bodyChange(() => delete p.contacts[hand]);
               else {
+                ui.free = false;
                 ui.contact = ui.contact ? null : hand;
                 ui.clean = false;
                 rebuild();
@@ -497,20 +505,6 @@ export function inspect({
           bodyChange(() => mirrorPose(p, sideOf(ui.joint))),
         ),
       );
-  } else if (ui.tab === "Background") {
-    const crop = c.background;
-    panel.append(
-      element(
-        "p",
-        background
-          ? "Run to see the composite in Preview Image"
-          : "Connect an IMAGE to use a background.",
-      ),
-      number("Zoom", crop, "zoom", 1, 16, change, 0.1),
-      number("Pan X", crop, "x", 0, 1, change, 0.05),
-      number("Pan Y", crop, "y", 0, 1, change, 0.05),
-      button("Reset crop", () => change(() => (c.background = { x: 0.5, y: 0.5, zoom: 1 }))),
-    );
   } else if (ui.tab === "Face") {
     const expression = (label, brows, lids, mouth, jaw) =>
       button(label, () => change(() => (p.face = { brows, lids, mouth, jaw })));
@@ -534,6 +528,7 @@ export function inspect({
     );
     vector(panel, "Gaze target", p.gaze, change);
   }
+  panel.append(floor, display);
 }
 
 function rotationFields(panel, p, joint, update) {
@@ -622,61 +617,125 @@ function handFields(panel, p, ui, mode, update) {
   return key + "Tip";
 }
 
-function cameraControls(panel, list, c, ui) {
+function cameraControls(panel, c, ui) {
   const sync = [];
-  const target = ui.shot.target,
-    subject = ui.subject;
-  const choose = (kind, id = subject.id, joint = target?.joint ?? ui.joint) =>
-    kind === "all" ? { kind } : { kind, id, ...(kind === "joint" ? { joint } : {}) };
+  const { target, follow } = ui.shot;
   const kind = target?.kind ?? "figure";
-  const group = element("div");
-  group.className = "lfgg-shot-grid";
-  for (const [k, name] of Object.entries(targets)) {
-    if (k === "all") continue;
-    const action = button(name, () => ui.target(choose(k), true));
+  const choose = (kind, id = ui.subject.id, joint = target?.joint ?? ui.joint) =>
+    kind === "all" ? { kind } : { kind, id, ...(kind === "joint" ? { joint } : {}) };
+  const grid = () => {
+    const group = element("div");
+    group.className = "lfgg-shot-grid";
+    return group;
+  };
+  const regions = grid();
+  for (const k of ["figure", "waist", "face", "left", "right"]) {
+    const action = button(targets[k], () => ui.target(choose(k), true));
     action.setAttribute("aria-pressed", String(k === target?.kind));
-    group.append(action);
+    regions.append(action);
   }
-  list.append(
-    element("strong", "Frame subject"),
-    select("Subject", ui.subjects, subject.id, (id) =>
-      ui.target(choose(kind === "all" ? "figure" : kind, id)),
-    ),
-    select(
-      "Joint",
-      ui.joints.map((k) => [k, jointLabel(k)]),
-      target?.joint ?? ui.joint,
-      (k) => ui.target(choose("joint", subject.id, k)),
-    ),
-    group,
-    button("Reframe", () => ui.target(choose(kind), true)),
+  const jointOptions = ui.joints.map((k) => [k, jointLabel(k)]);
+  const joint = select(
+    "Frame joint",
+    [["", "Choose a joint"], ...jointOptions],
+    target?.joint ?? "",
+    (k) => {
+      if (k) ui.target(choose("joint", ui.subject.id, k), true);
+    },
   );
-  const anglesGrid = element("div");
-  anglesGrid.className = "lfgg-shot-grid";
-  for (const name of Object.keys(anglesByName))
-    anglesGrid.append(button(name, () => ui.angle(name)));
-  list.append(element("strong", "Angle"), anglesGrid);
+  joint.lastElementChild.options[0].disabled = true;
+  joint.hidden = kind !== "joint";
+  const joints = button("Joint…", () => {
+    joint.hidden = !joint.hidden;
+    joints.setAttribute("aria-expanded", String(!joint.hidden));
+    if (!joint.hidden) joint.lastElementChild.focus();
+  });
+  joints.setAttribute("aria-expanded", String(!joint.hidden));
+  joints.setAttribute("aria-pressed", String(kind === "joint"));
+  regions.append(joints);
   panel.append(
     element(
       "strong",
       target
-        ? (target.joint ? jointLabel(target.joint) : targets[kind]) +
-            (target.id ? " · " + subject.name : "")
-        : "Subject removed. Retarget or frame all.",
+        ? "Frame · " +
+            (target.id ? ui.subject.name + " · " : "") +
+            ui.region +
+            (follow === "off" ? "" : " · Follow " + modes[follow])
+        : "Subject removed. Choose a new frame.",
     ),
+    select("Subject", ui.subjects, ui.subject.id, (id) =>
+      ui.target(choose(kind === "all" ? "figure" : kind, id), true),
+    ),
+    regions,
+    joint,
   );
-  const retarget = select("Retarget", Object.entries(targets), target?.kind ?? "", (k) =>
-    ui.target(choose(k)),
-  );
-  retarget.title = "Move the orbit pivot without moving the camera";
-  panel.append(retarget, element("p", "Retarget changes the pivot only."));
+
+  const fit = element("input");
+  fit.type = "checkbox";
+  fit.disabled = !target;
+  fit.onchange = () => ui.setFit(fit.checked);
+  sync.push(() => (fit.checked = ui.fitting()));
+  const fitLabel = element("label");
+  fitLabel.append(fit, "Fit");
+  fitLabel.title = "Refit the subject when choosing an angle";
+  fit.setAttribute("aria-description", fitLabel.title);
+  const angleLabel = element("strong", "Angle");
+  const heading = line(angleLabel, fitLabel);
+  heading.classList.add("lfgg-angle-heading");
+  const common = grid(),
+    extra = grid();
+  extra.hidden = !ui.moreAngles;
+  const more = button(extra.hidden ? "More…" : "Less", () => {
+    ui.moreAngles = extra.hidden;
+    extra.hidden = !ui.moreAngles;
+    more.textContent = extra.hidden ? "More…" : "Less";
+    more.setAttribute("aria-expanded", String(!extra.hidden));
+  });
+  more.setAttribute("aria-expanded", String(!extra.hidden));
+  const angleButtons = new Map();
+  const primary = ["Front", "Three-quarter left", "Three-quarter right"];
+  for (const name of [
+    ...primary,
+    ...Object.keys(anglesByName).filter((n) => !primary.includes(n)),
+  ]) {
+    const action = button(name.replace("Three-quarter", "¾"), () => ui.angle(name));
+    action.setAttribute("aria-label", name);
+    angleButtons.set(name, action);
+    (primary.includes(name) ? common : extra).append(action);
+  }
+  sync.push(() => {
+    let label = "Angle";
+    for (const [name, action] of angleButtons) {
+      const active = matchesAngle(c, ui.frame, name);
+      action.setAttribute("aria-pressed", String(active));
+      if (active && !primary.includes(name)) label += " · " + name;
+    }
+    if (angleLabel.textContent !== label) angleLabel.textContent = label;
+  });
+  common.append(more);
+  common.classList.add("lfgg-angle-grid");
+  panel.append(heading, common, extra);
+  const precision = disclosure("Precision and follow");
   if (target)
-    panel.append(
+    precision.append(
       select(
         "Follow",
         Object.entries(modes).filter(([v]) => kind !== "all" || v !== "rotation"),
-        ui.shot.follow,
+        follow,
         ui.follow,
+      ),
+    );
+  precision.append(
+    element("strong", "Change pivot only"),
+    select("Pivot subject", ui.subjects, ui.subject.id, (id) =>
+      ui.target(choose(kind === "all" ? "figure" : kind, id)),
+    ),
+    select("Pivot", Object.entries(targets), target?.kind ?? "", (k) => ui.target(choose(k))),
+  );
+  if (kind === "joint")
+    precision.append(
+      select("Pivot joint", jointOptions, target.joint, (k) =>
+        ui.target(choose("joint", ui.subject.id, k)),
       ),
     );
   function control(label, read, write, min, max, step, range) {
@@ -697,8 +756,17 @@ function cameraControls(panel, list, c, ui) {
     sync.push(() => {
       if (document.activeElement !== input) input.value = +read().toFixed(5);
     });
-    panel.append(row);
-    if (!range) return;
+    if (!range) {
+      precision.append(row);
+      return;
+    }
+    const isDistance = range === "Camera distance";
+    const group = element("div");
+    group.className = "lfgg-adjust";
+    const ends = line(
+      element("span", isDistance ? "Closer" : "Wide"),
+      element("span", isDistance ? "Farther" : "Tight"),
+    );
     const slider = element("input");
     Object.assign(slider, { type: "range", min, max, step });
     slider.setAttribute("aria-label", range);
@@ -706,21 +774,12 @@ function cameraControls(panel, list, c, ui) {
     slider.oninput = () => ui.motion(slider, (v) => write(v, slider.valueAsNumber));
     slider.onchange = slider.onlostpointercapture = slider.onblur = () => ui.finish(slider);
     sync.push(() => (slider.value = read()));
-    panel.append(slider);
+    group.append(row, slider, ends);
+    panel.append(group);
+    return slider;
   }
-  panel.append(element("strong", "Lens zoom"));
-  control(
-    "Vertical FOV (°)",
-    () => c.fov,
-    (v, n) => (v.fov = n),
-    5,
-    120,
-    0.1,
-    "Lens zoom",
-  );
   const meters = () => distance(c.position, ui.pivot());
-  panel.append(element("strong", "Perspective"));
-  control(
+  const range = control(
     "Distance (m)",
     meters,
     (v, n) => dolly(v, ui.pivot(), n),
@@ -729,15 +788,24 @@ function cameraControls(panel, list, c, ui) {
     0.001,
     "Camera distance",
   );
-  // Keep the slider useful for close work. The numeric input spans the whole scene.
-  const range = panel.lastElementChild;
+  // Keep the slider useful for close work without rescaling mid-drag.
   sync.push(() => {
     if (document.activeElement !== range) {
       range.max = Math.max(1, meters() * 2);
       range.value = meters();
     }
   });
-  panel.append(element("strong", "Rotation"));
+  control(
+    "Lens (°)",
+    () => c.fov,
+    (v, n) => (v.fov = n),
+    5,
+    120,
+    0.1,
+    "Lens zoom",
+  );
+  panel.append(precision);
+  precision.append(element("strong", "Rotation"));
   ["Pitch", "Orbit", "Roll"].forEach((label, i) => {
     const limit = i === 0 ? 90 : 180;
     control(
@@ -753,7 +821,7 @@ function cameraControls(panel, list, c, ui) {
       1,
     );
   });
-  panel.append(element("strong", "Camera position"));
+  precision.append(element("strong", "Camera position"));
   for (const [i, k] of ["X", "Y", "Z"].entries())
     control(
       k + " (m)",
@@ -763,6 +831,6 @@ function cameraControls(panel, list, c, ui) {
       100,
       0.01,
     );
-  panel.append(button("Background crop", () => ui.backgroundTab()));
+
   ui.syncView = () => sync.forEach((fn) => fn());
 }

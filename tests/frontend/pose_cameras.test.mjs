@@ -235,3 +235,90 @@ test("all production editor imports link without the host", async () => {
   await import("../../web/pose_studio/node.mjs");
   await import("../../web/pose_studio/camera_library.mjs");
 });
+
+import { loadScene } from "../../web/pose_studio/scene.mjs";
+import { matchesAngle, pivotInFrame } from "../../web/pose_studio/framing.mjs";
+
+function portrait() {
+  const s = loadScene(JSON.stringify(scene()), "front");
+  return {
+    s,
+    c: s.cameras[0],
+    ratio: 672 / 1008,
+    face: targetFrame(s, { kind: "face", id: "person1" }, model),
+  };
+}
+
+function assertMargin(view, frame) {
+  for (const point of frame.points) {
+    const [x, y, z] = project(point, view, 672, 1008);
+    assert.ok(z >= 0.02 && x >= 33.599 && x <= 638.401 && y >= 50.399 && y <= 957.601);
+  }
+}
+
+test("Face then Left fits the same portrait as Left then Face", () => {
+  const { c, face, ratio } = portrait();
+  const first = fitView(c, face, ratio);
+  const unfitted = viewpoint(first);
+  angleView(unfitted, face, "Left");
+  assert.ok(face.points.some((p) => project(p, unfitted, 672, 1008)[0] < 0));
+  angleView(first, face, "Left", ratio);
+  angleView(c, face, "Left");
+  const second = fitView(c, face, ratio);
+  assert.deepEqual(first, second);
+  assertMargin(first, face);
+  assert.ok(matchesAngle(first, face, "Left"));
+  orbit(first, face.point, 1);
+  assert.ok(!matchesAngle(first, face, "Left"));
+});
+
+test("manual angle and distance preserve placement while lens zoom can move a pivot outside", () => {
+  const { c, face, ratio, s } = portrait();
+  const view = fitView(c, face, ratio);
+  pan(view, face.point, 200, 0, 1008);
+  const pixel = () => project(face.point, view, 672, 1008).slice(0, 2);
+  close(pixel(), [536, 504]);
+  angleView(view, face, "Three-quarter left");
+  dolly(view, face.point, 0.4);
+  close(pixel(), [536, 504]);
+  assert.equal(view.fov, 38);
+  assert.ok(pivotInFrame(view, face.point, ratio));
+  view.fov = 20;
+  assert.equal(Math.round(pixel()[0]), 727);
+  assert.ok(!pivotInFrame(view, face.point, ratio));
+  assert.ok(visible(s, view, ratio, model));
+  assert.ok(!pivotInFrame(c, [0, 0.88, 4], ratio));
+});
+
+test("pivot-only hand selection is recoverable without confusing projection and visibility", () => {
+  const { s, c, face, ratio } = portrait();
+  const hand = targetFrame(s, { kind: "left", id: "person1" }, model);
+  const view = fitView(c, face, ratio);
+  const pixel = () => project(hand.point, view, 672, 1008).slice(0, 2);
+  assert.deepEqual(pixel().map(Math.round), [1250, 3747]);
+  const initial = pixel();
+  orbit(view, hand.point, 45);
+  close(pixel(), initial);
+  assert.ok(!pivotInFrame(view, hand.point, ratio));
+  assert.ok(visible(s, view, ratio, model));
+  const recovered = fitView(view, hand, ratio);
+  assert.ok(pivotInFrame(recovered, hand.point, ratio));
+  assertMargin(recovered, hand);
+});
+
+test("overhead group fits are atomic, even when the new orientation cannot fit", () => {
+  const { s, c, ratio } = portrait();
+  s.figures.push({ ...structuredClone(s.figures[0]), id: "two", position: [2, 0, -2] });
+  const group = targetFrame(s, { kind: "all" }, model);
+  angleView(c, group, "Overhead", ratio);
+  assertMargin(c, group);
+  assert.ok(matchesAngle(c, group, "Overhead"));
+  const saved = structuredClone(c);
+  assert.throws(() => angleView(c, group, "Back", 0.0001), /Cannot fit/);
+  assert.throws(() => targetFrame(s, { kind: "face", id: "gone" }, model), /removed/);
+  assert.throws(
+    () => targetFrame(s, { kind: "joint", id: "two", joint: "missing" }, model),
+    /Joint unavailable/,
+  );
+  assert.deepEqual(c, saved);
+});

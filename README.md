@@ -134,26 +134,32 @@ Krea 2 output diversity.
 Stable ID `LFGG_PoseStudio` in `LFGG/image`. The manual editor uses a
 pack-authored rig and WebGL 2 preview. Pick the skin or a joint to pose
 up to six figures. Drag a hand to reach, steer the elbow with the separate
-bend handle, plant feet or link a hand to another surface. **Focus** and
-orbit inspect the pose without changing any of the eight output views.
-**Copy view to camera** saves the framing in the draft.
+bend handle, plant feet or link a hand to another surface. In **Pose**,
+choose **Inspect freely** to navigate even over skin. **Resume posing**
+keeps that viewpoint. **Use view for Front** copies it to Front in the
+draft. **Return to Front** discards it.
 
-For a second shot, **Add camera** and choose **Camera** in the editor.
-You can also select a preview on the node and choose **Edit camera**.
-Drag anywhere to orbit, Shift-drag to pan and scroll to zoom the lens.
-**Distance** changes perspective. Frame a figure, waist, face, hand or
-joint, choose an angle, then **Apply** to preview that output. **Frame
-all** recovers a lost view. The output rectangle uses local aligned
-dimensions until linked sizing values resolve at execution.
+For a second portrait, choose **Add camera → Face → ¾ left → Apply**.
+Adding a camera selects the copy and enters **Camera**. For an existing
+shot, choose **Preview camera → Edit camera** on the node. Drag anywhere
+to orbit or choose **Pan** to place the subject off center. Move
+**Distance** toward **Closer** to keep the subject in place as you move
+in. Scroll to zoom the **Lens** from the same camera position.
+
+Choosing a body region fits it and enables **Fit** for angle shortcuts.
+Manual movement turns Fit off. **Reframe face** or the matching action
+for your subject restores it. **Frame all** recovers a lost shot.
+The preview uses the aligned local dimensions when sizing inputs are
+linked. The final dimensions resolve at execution.
 
 **Follow** starts off. Track position alone or turn with a subject.
 The workflow remembers targets and locks by camera ID. The editor solves
 them when you pose. API clients and the CPU renderer use the applied
-transforms directly. **Save camera** keeps a subject-relative or exact
+transforms directly. **Actions → Save as preset** keeps a subject-relative or exact
 shot and its background crop in **My cameras**. Preview it on another
 figure before **Use preset**. Library changes survive scene Cancel.
 
-**Body → Browse poses** opens 224 solo poses, 80 pairs, 24 arrangements
+**Pose → Browse poses** opens 224 solo poses, 80 pairs, 24 arrangements
 each for three through six figures and 48 partial gestures. Search for
 `collection 2` to see the 224 newest templates. Assign
 roles, mirror and inspect the result. **Keep placement** preserves the

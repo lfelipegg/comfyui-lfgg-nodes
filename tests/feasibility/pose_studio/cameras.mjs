@@ -45,17 +45,25 @@ try {
       const props = () =>
         page.evaluate((id) => app.graph.getNodeById(id).properties.lfggCameraShots, id);
       const button = (name) => page.getByRole("button", { name, exact: true });
-      const click = (name) => button(name).click();
+      const click = async (name) => {
+        if (["Save as preset", "My cameras"].includes(name))
+          await page.getByText("Actions", { exact: true }).click();
+        await button(name).click();
+      };
+      const precision = async () => {
+        if (!(await field("Follow").isVisible()))
+          await page.getByText("Precision and follow", { exact: true }).click();
+      };
       const field = (name) => page.getByLabel(name, { exact: true });
       const number = async (label, value) => {
         await field(label).fill(String(value));
         await field(label).press("Enter");
       };
       const overlay = page.locator(".lfgg-frame canvas").last();
-      const drag = async (dx, dy, shift = false) => {
+      const drag = async (dx, dy, shift = false, u = 0.5, v = 0.5) => {
         const b = await overlay.boundingBox();
-        const x = b.x + 0.5 * b.width,
-          y = b.y + 0.5 * b.height;
+        const x = b.x + u * b.width,
+          y = b.y + v * b.height;
         if (shift) await page.keyboard.down("Shift");
         await page.mouse.move(x, y);
         await page.mouse.down();
@@ -120,9 +128,48 @@ try {
           Object.assign(p, { plants: {}, poles: {}, contacts: {} });
       console.log(prefix, "inspection");
       await click("Edit scene");
+      await page.screenshot({ path: prefix + "-pose.png" });
+      await click("Add camera");
+      const orbitAngle = () => field("Orbit (°)").inputValue();
+      const initialAngle = await orbitAngle();
+      await drag(45, 20, false, 0.7, 0.537);
+      assert.notEqual(await orbitAngle(), initialAngle);
+      await click("Undo");
+      assert.equal(await orbitAngle(), initialAngle);
+      await page.getByText("Actions", { exact: true }).click();
+      await field("View name").fill("Other shot");
+      await field("View name").press("Backspace");
+      assert.equal(await field("View name").inputValue(), "Other sho");
+      await field("View name").press("Enter");
+      await page.getByText("Editing Other sho · Draft", { exact: true }).waitFor();
+      await click("Undo");
+      await click("Cancel");
+      assert.equal((await state()).cameras.length, 1);
+      await click("Edit scene");
+      await overlay.press("f");
+      await click("Inspect freely");
+      await click("Frame all");
+      await click("Inspect left wrist");
+      await drag(45, 20);
+      await click("Resume posing");
+      await page.screenshot({ path: prefix + "-inspect.png" });
+      await click("Add camera");
+      await page.keyboard.press("Escape");
+      await button("Use view for Front").waitFor();
+      await click("Add camera");
+      await click("Use this view");
+      assert.notEqual(await orbitAngle(), initialAngle);
+      await click("Undo");
+      await click("Pose");
+      await overlay.press("f");
+      await click("Add camera");
+      await click("Duplicate Front");
+      assert.equal(await orbitAngle(), initialAngle);
+      await click("Undo");
+      await click("Pose");
       await overlay.press("f");
       await click("Camera");
-      await click("Return to Front");
+      await page.locator(".lfgg-choice").getByText("Return to Front").click();
       await click("Pose");
       await overlay.press("f");
       await click("Camera");
@@ -141,31 +188,118 @@ try {
       assert.equal(second, "Camera 2");
       await queue("reference");
       await click("Edit camera");
-      await page.getByText("Editing Camera 2", { exact: true }).waitFor();
+      await page.getByText("Editing Camera 2 · Draft", { exact: true }).waitFor();
+      const fit = () => field("Fit").isChecked();
+      assert.ok(!(await fit()));
+      await click("Face");
+      assert.ok(await fit());
+      await precision();
+      await field("Pivot").selectOption("left");
+      assert.ok(!(await fit()));
+      await page.getByText("Left hand outside frame", { exact: true }).waitFor();
+      await page.screenshot({ path: prefix + "-recovery.png" });
+      await click("Reframe left hand");
+      assert.ok(await fit());
+      await page
+        .getByText("Left hand outside frame", { exact: true })
+        .waitFor({ state: "hidden" });
+      await page.getByText("Precision and follow", { exact: true }).click();
+      await click("Pan");
+      const distance = () => field("Distance (m)").inputValue();
+      const hand = await distance();
+      await drag(60, -30);
+      assert.equal(await orbitAngle(), initialAngle);
+      assert.notEqual(await distance(), hand);
+      assert.ok(!(await fit()));
+      const placed = await distance();
+      const dolly = await field("Camera distance").boundingBox();
+      const handLens = await field("Lens (°)").inputValue();
+      await page.mouse.move(dolly.x + dolly.width * 0.32, dolly.y + dolly.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(dolly.x + dolly.width * 0.26, dolly.y + dolly.height / 2, {
+        steps: 4,
+      });
+      await page.mouse.up();
+      assert.ok(Number(await distance()) < Number(placed));
+      assert.equal(await field("Lens (°)").inputValue(), handLens);
+      await click("Undo");
+      assert.equal(await distance(), placed);
+      await click("Three-quarter left");
+      assert.equal(await distance(), placed);
+      await click("Undo");
+      await click("Undo");
+      assert.ok(await fit());
+      assert.equal(await distance(), hand);
+      await click("Orbit");
+      await overlay.press("Shift+ArrowLeft");
+      await field("Camera distance").press("ArrowLeft");
+      assert.ok(!(await fit()));
+      await click("Pose");
+      await click("Camera");
+      await click("Undo");
+      await click("Undo");
+      assert.ok(await fit());
+      await field("Output").selectOption({ index: 0 });
+      assert.ok(!(await fit()));
+      await field("Output").selectOption({ index: 1 });
+      assert.ok(await fit());
+      await click("Joint…");
+      await field("Frame joint").selectOption("leftWrist");
+      await button("Reframe left wrist").waitFor();
+      await click("More…");
+      await click("Overhead");
+      assert.equal(await button("Overhead").getAttribute("aria-pressed"), "true");
+      await click("Less");
+      await click("Front");
       await click("Frame all");
+      await page.screenshot({ path: prefix + "-all.png" });
       const slider = await field("Lens zoom").boundingBox();
-      const lens = await field("Vertical FOV (°)").inputValue();
+      const lens = await field("Lens (°)").inputValue();
       await page.mouse.move(slider.x + slider.width * 0.7, slider.y + slider.height / 2);
       await page.mouse.down();
       await page.mouse.move(slider.x + slider.width * 0.45, slider.y + slider.height / 2, {
         steps: 5,
       });
       await page.mouse.up();
-      assert.notEqual(await field("Vertical FOV (°)").inputValue(), lens);
+      assert.notEqual(await field("Lens (°)").inputValue(), lens);
       await click("Undo");
-      assert.equal(await field("Vertical FOV (°)").inputValue(), lens);
+      assert.equal(await field("Lens (°)").inputValue(), lens);
       await click("Face");
       await click("Three-quarter left");
       await page.screenshot({ path: prefix + "-face.png" });
+      await page.evaluate(
+        (vue) => app.ui.settings.setSettingValue("Comfy.ColorPalette", vue ? "dark" : "light"),
+        vue,
+      );
+      await page.waitForTimeout(900);
+      await page.screenshot({ path: prefix + "-alternate.png" });
+      await page.evaluate(
+        (vue) => app.ui.settings.setSettingValue("Comfy.ColorPalette", vue ? "light" : "dark"),
+        vue,
+      );
       const before = await field("Orbit (°)").inputValue();
-      await drag(44, -10);
+      // Simulate a device losing capture while the mouse button remains down.
+      const b = await overlay.boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.down();
+      await overlay.evaluate((c) =>
+        c.addEventListener("pointermove", (e) => c.releasePointerCapture(e.pointerId), {
+          once: true,
+        }),
+      );
+      await page.mouse.move(b.x + b.width / 2 + 44, b.y + b.height / 2 - 10);
+      const released = await orbitAngle();
+      await page.mouse.move(b.x + b.width / 2 + 58, b.y + b.height / 2 - 20);
+      await page.mouse.up();
+      assert.equal(await orbitAngle(), released);
+      assert.ok(!(await fit()));
       assert.notEqual(await field("Orbit (°)").inputValue(), before);
       await click("Undo");
       assert.equal(await field("Orbit (°)").inputValue(), before);
       await click("Redo");
       await drag(20, -10, true);
       const z = () => field("Z (m)").inputValue(),
-        fov = () => field("Vertical FOV (°)").inputValue();
+        fov = () => field("Lens (°)").inputValue();
       const z1 = await z(),
         f1 = await fov();
       for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -40);
@@ -181,15 +315,16 @@ try {
       assert.notEqual(await z(), z1);
       await overlay.press("Shift+ArrowLeft");
       await overlay.press("Backspace");
+      await precision();
       await field("Follow").selectOption("rotation");
       await number("X (m)", 50);
       await click("Last valid view");
       assert.notEqual(await field("X (m)").inputValue(), "50");
-      await click("Background crop");
+      await page.getByText("Background crop", { exact: true }).click();
       await number("Zoom", 2);
       await number("Pan X", 0.2);
-      await click("Camera");
-      await click("Save camera");
+      await click("Done with crop");
+      await click("Save as preset");
       await field("Preset name").fill("Portrait");
       await click("Save to My cameras");
       await click("Cancel");
@@ -205,6 +340,7 @@ try {
       await click("Import cameras");
       await click("Delete");
       await click("Use preset");
+      assert.ok(!(await fit()));
       await click("Undo");
       await click("Redo");
       const edited = await capture("portrait");
@@ -232,7 +368,7 @@ try {
       await page.locator(".lfgg-pose select").selectOption(cid);
       await click("Edit camera");
       assert.equal(await field("Follow").inputValue(), "rotation");
-      await click("Save camera");
+      await click("Save as preset");
       await field("Preset type").selectOption("exact");
       await field("Preset name").fill("World");
       await click("Save to My cameras");
@@ -241,12 +377,13 @@ try {
       await click("World · Exact");
       await click("Use preset");
       assert.equal(await field("Follow").inputValue(), "off");
-      await click("Background crop");
+      await page.getByText("Background crop", { exact: true }).click();
       assert.equal(await field("Zoom").inputValue(), "2");
-      await click("Camera");
+      await click("Done with crop");
       await click("Undo");
       await click("Undo");
       await click("Pose");
+      await page.getByText("Placement", { exact: true }).click();
       await number("X (m)", 0.25);
       await click("Undo");
       await click("Redo");
@@ -277,9 +414,28 @@ try {
         if (label === "square") {
           await page.setViewportSize({ width: 640, height: 840 });
           await page.waitForTimeout(200);
-          await field("Distance (m)").focus();
+          await button("More…").focus();
+          await page.keyboard.press("Tab");
+          assert.ok(
+            await field("Distance (m)").evaluate((el) => el === document.activeElement),
+          );
+          const inPanel = () =>
+            page.evaluate(() => {
+              const active = document.activeElement;
+              const panel = active.closest("section").getBoundingClientRect();
+              const group = active.closest(".lfgg-adjust") ?? active.closest("label") ?? active;
+              const bounds = group.getBoundingClientRect();
+              return bounds.top >= panel.top + 3 && bounds.bottom <= panel.bottom - 3;
+            });
+          assert.ok(await inPanel());
           await page.screenshot({ path: prefix + "-narrow.png" });
-          assert.ok((await overlay.boundingBox()).y >= 0);
+          const visibleFrame = await overlay.boundingBox();
+          assert.ok(visibleFrame.y >= 0 && visibleFrame.height > 200);
+          for (let i = 0; i < 3; i++) {
+            await page.keyboard.press("Tab");
+            assert.ok(await inPanel());
+          }
+          assert.deepEqual(await overlay.boundingBox(), visibleFrame);
           assert.ok(
             await page
               .locator(".lfgg-studio")
@@ -304,8 +460,9 @@ try {
       }, id);
       await queue("composite");
       await click("Edit camera");
+      await precision();
       await number("X (m)", 65);
-      await field("Camera").selectOption({ index: 0 });
+      await field("Output").selectOption({ index: 0 });
       await click("Apply");
       await page.getByText(/Camera 2 misses every figure/).waitFor();
       await click("Frame all");
@@ -324,6 +481,12 @@ try {
         .locator(".lfgg-pose")
         .getByText(/Linked size unresolved/)
         .waitFor();
+      await click("Edit camera");
+      await page
+        .locator(".lfgg-view")
+        .getByText(/Linked size unresolved/)
+        .waitFor();
+      await click("Cancel");
       console.log(prefix, "passed");
       await page.close();
     }

@@ -63,7 +63,20 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     "aria-label",
     "3D pose viewport. Drag joints to pose, Alt for depth. Q direct, W move, R rotate, F focus, H hide overlays.",
   );
-  canvas.style.cursor = "grab";
+  const cursor = (shift = false) => {
+    const navigating = ui.composing || ui.free;
+    canvas.style.cursor =
+      navigating && (ui.pan || shift)
+        ? "move"
+        : drag
+          ? "grabbing"
+          : !navigating && hover
+            ? "pointer"
+            : "grab";
+  };
+  ui.cursor = cursor;
+  canvas.onkeyup = (e) => cursor(e.shiftKey);
+  cursor();
   const screen = (p) => project(p, context().camera, canvas.clientWidth, canvas.clientHeight);
   const units = (d) =>
     (2 * d * Math.tan((context().camera.fov * Math.PI) / 360)) / canvas.clientHeight;
@@ -120,15 +133,33 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     }
   }
   function refresh() {
-    const { scene, person: p } = context(),
-      b = skeleton(p, model),
-      sel = ui.joint;
     const scale = canvas.width / (canvas.clientWidth || 1);
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, canvas.width / scale, canvas.height / scale);
     handles = [];
     gizmos = [];
-    if (ui.tab === "Camera") return;
+    if (ui.composing) {
+      if (ui.marked) {
+        const [x, y, d] = screen(ui.pivot());
+        if (d >= 0.02) {
+          ctx.beginPath();
+          ctx.arc(x, y, 8, 0, 2 * Math.PI);
+          for (const color of ["#111", "#fff"]) {
+            ctx.lineWidth = color === "#111" ? 4 : 2;
+            ctx.strokeStyle = color;
+            ctx.stroke();
+          }
+          line([x - 3, y], [x + 3, y], "#111", 3);
+          line([x, y - 3], [x, y + 3], "#111", 3);
+          line([x - 3, y], [x + 3, y], "#fff");
+          line([x, y - 3], [x, y + 3], "#fff");
+        }
+      }
+      return;
+    }
+    const { scene, person: p } = context(),
+      b = skeleton(p, model),
+      sel = ui.joint;
     const info = [];
     function gap(name, target) {
       const error = distance(b[name].point, target);
@@ -158,7 +189,7 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     if (ui.warning) info.push(ui.warning);
     if (ui.background) info.push("Run to see the composite in Preview Image");
     status.textContent = info.join("   ·   ");
-    if (ui.clean) return;
+    if (ui.clean || ui.free) return;
     const keys = candidates(b, ui);
     const selected = chain(sel),
       active = chain(hover || sel);
@@ -272,7 +303,7 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     gizmo(b, sel);
   }
   function hit(x, y) {
-    if (ui.clean || ui.tab === "Camera") return null;
+    if (ui.clean || ui.free || ui.composing) return null;
     const { person, scene, camera } = context();
     const surface = pickSurface(
       scene.figures,
@@ -327,11 +358,11 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     return { key, point: b[key].point, depth: surface.depth, person: surface.person };
   }
   canvas.onpointerdown = (e) => {
-    if (drag || e.button !== 0 || (ui.tab === "Camera" && ui.inspection)) return;
+    if (drag || e.button !== 0) return;
     canvas.focus({ preventScroll: true });
     const h = hit(e.offsetX, e.offsetY);
     const { person, scene, camera } = context();
-    if (ui.tab !== "Camera" && ui.contact) {
+    if (!ui.composing && ui.contact) {
       if (h) {
         remember();
         const bone = skeleton(h.person, model)[h.key];
@@ -353,12 +384,11 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     if (h) ui.goal = null;
     if (h && h.kind !== "pole") ui.pick(h.person ?? person, h.key);
     const p = context().person;
-    const center =
-      ui.tab === "Camera"
-        ? ui.pivot()
-        : ui.inspection && ui.focus
-          ? ui.focus
-          : add(p.position, [0, p.height / 2, 0]);
+    const center = ui.composing
+      ? ui.pivot()
+      : ui.inspection && ui.focus
+        ? ui.focus
+        : add(p.position, [0, p.height / 2, 0]);
     drag = {
       h,
       center,
@@ -370,7 +400,7 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     };
     if (h) drag.point = [...h.point];
     canvas.setPointerCapture(e.pointerId);
-    canvas.style.cursor = "grabbing";
+    cursor(e.shiftKey);
     e.preventDefault();
     refresh();
   };
@@ -381,11 +411,11 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
         hoverFrame = 0;
         if (drag || !canvas.isConnected) return;
         const next = hit(e.offsetX, e.offsetY)?.key ?? "";
-        canvas.style.cursor = next ? "pointer" : "grab";
         if (hover !== next) {
           hover = next;
           refresh();
         }
+        cursor(e.shiftKey);
       });
       return;
     }
@@ -402,9 +432,10 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     drag.changed = true;
     drag.x = e.clientX;
     drag.y = e.clientY;
-    if (ui.tab === "Camera") {
+    cursor(e.shiftKey);
+    if (ui.composing) {
       ui.motion("drag", (v) =>
-        e.shiftKey
+        e.shiftKey || ui.pan
           ? pan(v, drag.center, dx, dy, canvas.clientHeight)
           : orbit(v, drag.center, -dx * 0.32, -dy * 0.32),
       );
@@ -413,7 +444,8 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     let delta = rotate(camera.rotation, mul(e.altKey ? [0, 0, -dy] : [dx, -dy, 0], drag.units));
     if (!h) {
       const view = ui.inspect();
-      if (e.shiftKey) view.position = sub(view.position, delta);
+      if (e.shiftKey || (ui.free && ui.pan))
+        pan(view, drag.center, dx, dy, canvas.clientHeight);
       else orbit(view, drag.center, -dx * 0.32, -dy * 0.32);
     } else {
       const key = h.key,
@@ -506,26 +538,27 @@ export function viewport(canvas, model, ui, context, remember, paint, rebuild, s
     }
     drag = null;
     hover = "";
-    canvas.style.cursor = "grab";
+    cursor();
     return true;
   };
-  canvas.onlostpointercapture = () => {
-    if (ui.endDrag()) rebuild();
+  canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
+    if (drag?.id !== e.pointerId || !ui.endDrag()) return;
+    if (ui.composing) ui.finish("drag");
+    else rebuild();
   };
   canvas.onwheel = (e) => {
     e.preventDefault();
     if (drag) return;
-    if (ui.tab === "Camera") {
-      if (!ui.inspection)
-        ui.motion(
-          "wheel",
-          (v) =>
-            (v.fov = clamp(
-              v.fov * Math.exp(e.deltaY * (e.deltaMode === 1 ? 0.03 : 0.001)),
-              5,
-              120,
-            )),
-        );
+    if (ui.composing) {
+      ui.motion(
+        "wheel",
+        (v) =>
+          (v.fov = clamp(
+            v.fov * Math.exp(e.deltaY * (e.deltaMode === 1 ? 0.03 : 0.001)),
+            5,
+            120,
+          )),
+      );
       return;
     }
     const view = ui.inspect();

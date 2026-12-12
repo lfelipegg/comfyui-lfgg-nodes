@@ -98,17 +98,16 @@ self.onmessage = async ({ data: { files, toolkit, views } }) => {
   const urls = [];
   try {
     const assets = await verifyToolkit(toolkit);
-    function url(name, type = "text/javascript") {
-      const src = URL.createObjectURL(new Blob([assets[name]], { type }));
+    function url(name) {
+      const src = URL.createObjectURL(new Blob([assets[name]], { type: "text/javascript" }));
       urls.push(src);
       return src;
     }
     ort = await import(url("ort.wasm.min.mjs"));
     ort.env.wasm.numThreads = 1;
-    ort.env.wasm.wasmPaths = {
-      mjs: url("ort-wasm-simd-threaded.mjs"),
-      wasm: url("ort-wasm-simd-threaded.wasm", "application/wasm"),
-    };
+    // ComfyUI 0.28 in offline mode allows blob modules but blocks blob fetches.
+    ort.env.wasm.wasmPaths = { mjs: url("ort-wasm-simd-threaded.mjs") };
+    ort.env.wasm.wasmBinary = assets["ort-wasm-simd-threaded.wasm"];
     const load = (name) =>
       ort.InferenceSession.create(assets[name + "_mediapipe_2023mar.onnx"], {
         executionProviders: ["wasm"],

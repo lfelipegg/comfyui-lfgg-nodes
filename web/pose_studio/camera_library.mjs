@@ -37,7 +37,7 @@ export function cameraLibrary(
     frame = el("div"),
     crop = el("canvas"),
     view = el("canvas");
-  const title = saving ? "Save camera" : "My cameras";
+  const title = saving ? "Save as preset" : "My cameras";
   dialog.className = "lfgg-studio lfgg-library lfgg-cameras";
   dialog.setAttribute("aria-label", title);
   status.setAttribute("role", "status");
@@ -244,7 +244,7 @@ export function cameraLibrary(
     );
     if (!current) {
       panel.replaceChildren(
-        el("p", "Use Save camera to keep your first shot, or import a camera backup."),
+        el("p", "Use Save as preset to keep your first shot, or import a camera backup."),
       );
       return;
     }
@@ -317,5 +317,5 @@ export function cameraLibrary(
       message("");
       if (!saving) browse();
     })
-    .catch((e) => message("Storage unavailable. Use Save camera → Export JSON. " + e.message));
+    .catch((e) => message("Storage unavailable. Use Save as preset → Export JSON. " + e.message));
 }

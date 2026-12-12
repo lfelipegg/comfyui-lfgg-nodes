@@ -37,22 +37,23 @@ try {
         await page.getByRole("button", { name: /Runway pivot/ }).click();
         await button("Use pose").click();
         await button("Add camera").click();
-        await button("Side view").click();
-        await button("Copy view to camera").click();
-        await button("Camera").click();
         await button("Face").click();
+        await page.getByText("Precision and follow", { exact: true }).click();
         await page.getByLabel("Follow", { exact: true }).selectOption("rotation");
-        await button("Save camera").click();
+        await page.getByText("Actions", { exact: true }).click();
+        await button("Save as preset").click();
         await page.getByLabel("Preset name").fill("Reload without library");
         await button("Save to My cameras").click();
+        await page.getByText("Actions", { exact: true }).click();
         await button("My cameras").click();
         await button("Use preset").click();
         await button("Apply").click();
         await button("Edit camera").click();
+        await page.getByText("Actions", { exact: true }).click();
         await button("My cameras").click();
         page.once("dialog", (d) => d.accept());
         await button("Delete").click();
-        await page.getByText(/Use Save camera to keep your first shot/).waitFor();
+        await page.getByText(/Use Save as preset to keep your first shot/).waitFor();
         await page.locator(".lfgg-cameras").getByRole("button", { name: "Back" }).click();
         await button("Cancel").click();
         saved = await page.evaluate(() => {
@@ -79,13 +80,17 @@ try {
       await page.evaluate(() => app.queuePrompt(0, 1));
       const req = await sent;
       const prompt = req.postDataJSON().prompt;
-      const source = Object.keys(applied).find((k) => applied[k].class_type === "LFGG_PoseStudio");
+      const source = Object.keys(applied).find(
+        (k) => applied[k].class_type === "LFGG_PoseStudio",
+      );
       assert.deepEqual(prompt[source].inputs, applied[source].inputs);
       const { prompt_id } = await (await req.response()).json();
       let record;
       for (let i = 0; i < 80 && !record; i++) {
         await page.waitForTimeout(150);
-        record = (await (await page.request.get(origin + "/history/" + prompt_id)).json())[prompt_id];
+        record = (await (await page.request.get(origin + "/history/" + prompt_id)).json())[
+          prompt_id
+        ];
       }
       assert.ok(record);
       const pixels = await page.evaluate(async (history) => {
@@ -122,7 +127,9 @@ try {
         await page
           .locator(".lfgg-pose canvas")
           .first()
-          .evaluate((c) => c.getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
+          .evaluate((c) =>
+            c.getContext("webgl2").getExtension("WEBGL_lose_context").loseContext(),
+          );
         await page
           .getByText(/Graphics context lost/)
           .first()

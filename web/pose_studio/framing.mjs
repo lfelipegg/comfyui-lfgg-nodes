@@ -2,6 +2,7 @@ import {
   add,
   axes,
   conjugate,
+  dot,
   identity,
   mul,
   product,
@@ -10,12 +11,12 @@ import {
   skeleton,
   sub,
 } from "./rig.mjs";
-import { geometry } from "./preview.mjs";
+import { geometry, project } from "./preview.mjs";
 import { heading } from "./templates.mjs";
 import { orientation, orient, viewpoint } from "./camera.mjs";
 
 export const targets = {
-  figure: "Figure",
+  figure: "Full body",
   waist: "Waist up",
   face: "Face",
   left: "Left hand",
@@ -34,8 +35,21 @@ export const anglesByName = {
   Low: [25, 0],
   Overhead: [-90, 0],
 };
-export function angleView(c, t, name) {
-  orient(c, t.point, product(t.facing, orientation(...anglesByName[name])));
+const angleRotation = (t, name) => product(t.facing, orientation(...anglesByName[name]));
+export function matchesAngle(c, t, name) {
+  // q and -q describe the same rotation.
+  return Math.abs(dot(c.rotation, angleRotation(t, name))) > 1 - 1e-10;
+}
+export function angleView(c, t, name, fitRatio) {
+  const rotation = angleRotation(t, name);
+  if (fitRatio != null) Object.assign(c, fitView({ ...c, rotation }, t, fitRatio));
+  else orient(c, t.point, rotation);
+}
+
+// This checks the pivot only. A crop can still contain visible geometry.
+export function pivotInFrame(c, point, ratio) {
+  const [x, y, depth] = project(point, c, ratio, 1);
+  return depth >= 0.02 && x >= 0 && x <= ratio && y >= 0 && y <= 1;
 }
 
 export function targetBone(person, { kind, joint }, model) {
@@ -55,6 +69,7 @@ export function targetFrame(scene, { kind, id, joint }, model) {
     facing = person ? heading(person.rotation) : identity;
   const points = [];
   if (kind === "joint") {
+    if (!bone) throw Error("Joint unavailable. Choose another joint.");
     const radius = person.height * (/Tip|[123]$/.test(joint) ? 0.019 : 0.066);
     for (const axis of axes)
       for (const sign of [-1, 1]) points.push(add(bone.point, mul(axis, sign * radius)));

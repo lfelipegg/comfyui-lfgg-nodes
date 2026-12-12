@@ -22,12 +22,14 @@ try {
       unexpected.push("unexpected request");
       return route.abort();
     }
+    // ComfyUI 0.28 with partner APIs disabled permits blob scripts but no blob fetch.
+    const headers = { "Content-Security-Policy": "connect-src 'self' data:" };
     if (!path)
-      return route.fulfill({ contentType: "text/html", body: "<input multiple type=file>" });
+      return route.fulfill({ headers, contentType: "text/html", body: "<input multiple type=file>" });
     requests.push(path);
     const data = await readFile(process.argv[2] + "/web/pose_studio/" + path).catch(() => null);
     if (!data) return route.abort();
-    return route.fulfill({ body: data, contentType: "text/javascript" });
+    return route.fulfill({ headers, body: data, contentType: "text/javascript" });
   });
   await page.goto(origin);
   await context.setOffline(true);
