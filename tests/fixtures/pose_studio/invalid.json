@@ -1,0 +1,19 @@
+[
+  ["version",2], ["rig",true], ["backdrop","photo"],
+  ["figures",[]], ["cameras",[]], ["figures.0",null],
+  ["figures.0.id","front"], ["figures.0.name"," "],
+  ["figures.0.position",[0,0]], ["figures.0.rotation",[0,1,1,0]],
+  ["figures.0.height",0], ["figures.0.shoulders",false], ["figures.0.build",5],
+  ["figures.0.hips",-1], ["figures.0.lengths",{"neck":3}],
+  ["figures.0.joints",{"leftElbow":[0,0,0,0]}],
+  ["figures.0.joints",{"unknown":[0,0,0,1]}],
+  ["figures.0.overrides",["rightHip","rightHip"]], ["figures.0.overrides",["n/a"]],
+  ["figures.0.pins",{"leftThumb":[1,2,3]}], ["figures.0.pins",{"rightWrist":[1]}],
+  ["figures.0.gaze",[0,0,9999]], ["figures.0.face.lids",-1],
+  ["figures.0.face.jaw",2], ["figures.0.face.brows",null], ["figures.0.face.mouth","0"],
+  ["cameras.0.id","../front"], ["cameras.0.fov",180],
+  ["cameras.0.background.zoom",0.8], ["cameras.0.background.x",1.1],
+  ["cameras.0.background.y",-0.1], ["cameras.0.position",[1,2,"3"]],
+  ["cameras.0.rotation",[0,0,0,2]], ["cameras.0.name","two\nlines"],
+  ["capture",{}], ["figures.0.rawLandmarks",[]], ["cameras.0.preview",true]
+]

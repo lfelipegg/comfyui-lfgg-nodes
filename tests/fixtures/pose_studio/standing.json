@@ -1,0 +1,16 @@
+{
+  "version": 1, "rig": 1, "backdrop": "gray",
+  "figures": [{
+    "id": "person1", "name": "Figure 1",
+    "position": [0, 0, 0], "rotation": [0, 0, 0, 1],
+    "height": 1.76, "build": 1, "shoulders": 1, "hips": 1,
+    "lengths": {}, "joints": {}, "pins": {}, "overrides": [],
+    "face": {"brows": 0, "lids": 0, "mouth": 0, "jaw": 0},
+    "gaze": [0, 1.65, 3]
+  }],
+  "cameras": [{
+    "id": "front", "name": "Front", "position": [0, 0.88, 3],
+    "rotation": [0, 0, 0, 1], "fov": 38,
+    "background": {"zoom": 1, "x": 0.5, "y": 0.5}
+  }]
+}

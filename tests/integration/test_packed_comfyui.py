@@ -502,7 +502,14 @@ def test_accepts_only_confined_standard_temp_preview_descriptors(tmp_path):
     }
 
     assert harness()._descriptor_files([preview], "images", output, "image") == []
-    preview["outputs"]["1"]["images"][0]["filename"] = "../private.mp4"
+    descriptor = preview["outputs"]["1"]["images"][0]
+    descriptor["metadata"] = {"kind": "video", "width": 64, "height": 48}
+    assert harness()._descriptor_files([preview], "images", output, "image") == []
+    descriptor["metadata"]["path"] = "/private"
+    with pytest.raises(AssertionError, match="metadata"):
+        harness()._descriptor_files([preview], "images", output, "image")
+    del descriptor["metadata"]["path"]
+    descriptor["filename"] = "../private.mp4"
     with pytest.raises(AssertionError, match="temp descriptor path"):
         harness()._descriptor_files([preview], "images", output, "image")
 
@@ -997,7 +1004,10 @@ def _assert_video_result(result):
 
 
 def development_manifest():
-    manifest = json.loads((ROOT / "release" / "1.5.0-schema.json").read_text())
+    manifest = json.loads((ROOT / "release" / "1.6.0-schema.json").read_text())
+    manifest["nodes"].update(
+        json.loads(Path(__file__).with_name("development_nodes.json").read_text())
+    )
     manifest["nodes"]["LFGG_CompositionImageByAspectRatio"] = {
         "display_name": "LFGG Composition Image by Aspect Ratio",
         "description": (
@@ -1091,6 +1101,38 @@ def development_manifest():
             "Aligned output width in pixels.",
             "Aligned output height in pixels.",
         ],
+    }
+    standing = json.loads(
+        (ROOT / "tests/fixtures/pose_studio/standing.json").read_text()
+    )
+    manifest["nodes"]["LFGG_PoseStudio"] = {
+        "display_name": "LFGG Pose Studio",
+        "description": "Render a shaded pose reference for each saved camera.",
+        "category": "LFGG/image",
+        "input": {
+            "required": {
+                **manifest["nodes"]["LFGG_DimensionsByAspectRatio"]["input"][
+                    "required"
+                ],
+                "scene": [
+                    "STRING",
+                    {
+                        "default": json.dumps(standing, separators=(",", ":")),
+                        "multiline": True,
+                    },
+                ],
+                "camera_layout": [
+                    "STRING",
+                    {
+                        "default": "front",
+                        "tooltip": "Comma-separated camera IDs in output order.",
+                    },
+                ],
+            },
+            "optional": {"background": ["IMAGE"]},
+        },
+        "output": ["INT", "INT"] + ["IMAGE"] * 8,
+        "output_name": ["width", "height", *(f"camera_{i}" for i in range(1, 9))],
     }
     crop_input = manifest["nodes"]["LFGG_LoadAndCropImage"]["input"]["required"]
     crop_input["image"][1]["options"] = [
@@ -1401,6 +1443,7 @@ def release_workflows():
         for name in (
             "sizing",
             "composition_image",
+            "pose_studio",
             "save_image_dynamic",
             "load_and_crop_image",
             "video_cutter",

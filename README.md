@@ -39,6 +39,7 @@ accelerators are not claimed.
 |---|---|---|
 | LFGG Dimensions by Aspect Ratio | preset/custom ratio, long-side cap, alignment | width, height |
 | LFGG Composition Image by Aspect Ratio | preset/custom ratio, long-side cap, alignment, family, palette, complexity, seed, batch size | IMAGE, width, height |
+| LFGG Pose Studio | sizing, scene, camera layout, optional RGB background | width, height, one IMAGE per camera |
 | LFGG Image Dimensions by Long Side | IMAGE, long-side cap, alignment | width, height |
 | LFGG Image Dimensions by Pixel Budget | IMAGE, exact pixel cap, alignment | width, height |
 | LFGG Dimensions by Ratio and Megapixels | preset/custom ratio, megapixel budget, alignment | width, height |
@@ -127,6 +128,31 @@ is independent of the sampler seed. `workflows/composition_image.json` is an
 API-format example connected to native Preview Image, which owns its normal
 temporary preview files. Generator variation is not evidence of improved
 Krea 2 output diversity.
+
+### Pose Studio
+
+Stable ID `LFGG_PoseStudio` in `LFGG/image`. The manual editor uses a
+pack-authored rig and WebGL 2 preview. Pose up to six figures, adjust
+individual joints and fingers, pin extremities and frame up to eight views.
+The workflow stores solved rotations, placement, pins, expression and
+camera settings. **Apply** changes the graph. **Cancel** drops the draft.
+[Editor controls](web/docs/LFGG_PoseStudio/en.md) ·
+[Two-view API workflow](workflows/pose_studio.json)
+
+The CPU renderer returns aligned width and height followed by a separate
+RGB still per camera. Only created views count toward the 16,777,216
+pixel limit. A background must be one normalized RGB image up to that
+same source pixel limit. Native/API edits must keep `camera_layout` equal
+to the ordered camera IDs joined by commas. Without the extension there
+are eight reserved image positions. Using an uncreated view blocks that
+consumer. The scene itself contains no source photos or calibration files.
+
+**Import photos** is experimental. Select the [seven pinned local toolkit
+files](web/docs/LFGG_PoseStudio/en.md#optional-offline-photo-toolkit) and
+JPEG or PNG stills. One view yields an estimated pose. Multiple synchronized
+views require a [calibration manifest](tests/fixtures/pose_studio/capture.json).
+The two 5 cm accuracy tests are pending. Keep the full workflow to preserve
+measurement status and the optional relink label.
 
 ### Megapixel sizing
 
@@ -573,6 +599,16 @@ server-side thumbnails are out of scope.
 
 ## File and network behavior
 
+Pose Studio reads its packaged rig on the backend and loads the same
+static JSON, stylesheet, modules and workers from the ComfyUI origin.
+File pickers read local guides, captures (up to eight views, 32 MiB and
+24 MP each, 128 MiB total), a calibration manifest up to 256 KiB, and
+the optional 41.4 MB toolkit. The browser checks SHA-256 before importing
+the runtime. Capture files, calibration and raw detections stay local.
+Saved poses, optional labels and derived status are workflow data. It
+adds no backend routes and writes no files. The optional background is
+ordinary ComfyUI workflow data and reaches the host.
+
 The sizing nodes use standard-library integer math plus tensor shape
 inspection. They do not access the network and do not read or write files.
 The tracked [sizing API workflow](workflows/sizing.json) uses native
@@ -701,6 +737,7 @@ Additional dispositions:
 
 ```bash
 python -m pip install -e ".[dev]"
+node --test tests/frontend/pose*.test.mjs
 node --test tests/frontend/ratio_preview.test.mjs
 node --test tests/frontend/crop_editor.test.mjs
 node --test tests/frontend/power_lora_loader.test.mjs

@@ -1,0 +1,164 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+
+const browser = await chromium.launch();
+try {
+  for (const port of process.argv.slice(2)) {
+    const url = new URL("http://127.0.0.1");
+    url.port = Number(port);
+    for (const vue of [false, true]) {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 920 } });
+      page.setDefaultTimeout(6500);
+      page.on("pageerror", (e) => console.warn(e.message.slice(0, 140)));
+      await page.route("**/*", (route) =>
+        new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort(),
+      );
+      await page.goto(url.href);
+      await page.waitForFunction(
+        () => window.app?.graph && window.LiteGraph?.registered_node_types?.LFGG_PoseStudio,
+      );
+      console.log(port, vue);
+      const id = await page.evaluate(async (vue) => {
+        await app.ui.settings.setSettingValue("Comfy.VueNodes.Enabled", vue);
+        app.graph.clear();
+        const node = LiteGraph.createNode("LFGG_PoseStudio");
+        node.pos = [140, 120];
+        app.graph.add(node);
+        return node.id;
+      }, vue);
+      await page.waitForTimeout(500);
+      const state = () =>
+        page.evaluate(async (id) => {
+          const node = app.graph.getNodeById(id);
+          const { output } = await app.graphToPrompt();
+          return { inputs: output[id].inputs, slots: node.outputs.map((o) => o.name) };
+        }, id);
+      const initial = await state();
+      assert.deepEqual(initial.slots, ["width", "height", "camera_1"]);
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      await page.screenshot({ path: `studio-${port}-${vue}.png` });
+      await button("Edit scene").click();
+      await page.getByRole("dialog", { name: "Pose Studio" }).waitFor();
+      const overlay = page.locator(".lfgg-frame canvas").last();
+      const bounds = await overlay.boundingBox();
+      const x = bounds.x + 0.633 * bounds.width,
+        y = bounds.y + 0.537 * bounds.height;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 82, y - 88, { steps: 5 });
+      await page.mouse.up();
+      await button("Apply").click();
+      const moved = JSON.parse((await state()).inputs.scene).figures[0].joints;
+      assert.ok(moved.leftElbow && moved.leftShoulder);
+      await page.evaluate(() => app.extensionManager.command.execute("Comfy.Undo"));
+      await page.waitForTimeout(400);
+      await button("Edit scene").click();
+      await button("Add camera").click();
+      await button("Duplicate figure").click();
+      assert.deepEqual(await state(), initial);
+      await button("Cancel").click();
+      assert.deepEqual(await state(), initial);
+      await button("Edit scene").click();
+      await button("Add camera").click();
+      await button("Duplicate figure").click();
+      await button("Reach").click();
+      await page
+        .locator(".lfgg-studio section")
+        .getByLabel("Edit", { exact: true })
+        .selectOption("Joint");
+      await button("Pin in world").click();
+      await page
+        .locator(".lfgg-studio section")
+        .getByLabel("Edit", { exact: true })
+        .selectOption("Hand");
+      await button("Point").click();
+      await button("Side view").click();
+      await page.screenshot({ path: `editor-${port}-${vue}.png` });
+      await button("Apply").click();
+      if (await page.locator("dialog.lfgg-studio[open]").count())
+        throw Error(await page.locator(".lfgg-studio [role=status]").innerText());
+      const applied = await state();
+      assert.equal(applied.slots.length, 4);
+      assert.equal(JSON.parse(applied.inputs.scene).figures.length, 2);
+      const edited = JSON.parse(applied.inputs.scene);
+      assert.ok(edited.figures[1].joints.leftShoulder);
+      assert.ok(edited.figures[1].pins.leftWrist);
+      assert.ok(edited.figures[1].joints.leftMiddle2);
+      assert.notDeepEqual(edited.cameras[0].rotation, edited.cameras[1].rotation);
+      await page.evaluate(() =>
+        app.loadGraphData(JSON.parse(JSON.stringify(app.graph.serialize()))),
+      );
+      assert.deepEqual(await state(), applied);
+      const consumers = await page.evaluate((id) => {
+        const node = app.graph.getNodeById(id);
+        return [3, 3, 2].map((slot) => {
+          const preview = LiteGraph.createNode("PreviewImage");
+          preview.pos = [700, 100];
+          app.graph.add(preview);
+          node.connect(slot, preview, 0);
+          return preview.id;
+        });
+      }, id);
+      await button("Edit scene").click();
+      await button("Cancel").click();
+      await page.evaluate(() =>
+        app.loadGraphData(JSON.parse(JSON.stringify(app.graph.serialize()))),
+      );
+      const wires = await page.evaluate(
+        async ({ id, consumers }) => {
+          const node = app.graph.getNodeById(id);
+          const { output } = await app.graphToPrompt();
+          const endpoints = consumers.map((k) => {
+            const input = app.graph.getNodeById(k).inputs[0];
+            const link = app.graph.links[input.link];
+            return [
+              link.origin_id,
+              link.origin_slot,
+              link.target_id,
+              link.target_slot,
+              output[k].inputs.images,
+            ];
+          });
+          app.graph.remove(app.graph.getNodeById(consumers[2]));
+          return { labels: node.outputs.slice(2).map((o) => o.label), endpoints };
+        },
+        { id, consumers },
+      );
+      assert.deepEqual(
+        wires.labels,
+        edited.cameras.map((c) => c.name),
+      );
+      assert.deepEqual(
+        wires.endpoints,
+        consumers.map((k, i) => [id, i === 2 ? 2 : 3, k, 0, [String(id), i === 2 ? 2 : 3]]),
+      );
+      consumers.pop();
+      await button("Edit scene").click();
+      const camera = page.locator(".lfgg-studio aside").getByLabel("Camera", { exact: true });
+      await camera.selectOption({ index: 1 });
+      await button("Remove camera").click();
+      await button("Apply").click();
+      await page
+        .locator(".lfgg-studio [role=status]")
+        .getByText(/Disconnect/)
+        .waitFor();
+      await button("Undo").click();
+      await camera.selectOption({ index: 0 });
+      await button("Remove camera").click();
+      await button("Remove figure").click();
+      await button("Apply").click();
+      const remaining = await state();
+      assert.equal(remaining.slots.length, 3);
+      assert.equal(JSON.parse(remaining.inputs.scene).figures.length, 1);
+      assert.equal(remaining.inputs.camera_layout, edited.cameras[1].id);
+      const origins = await page.evaluate(async (ids) => {
+        const { output } = await app.graphToPrompt();
+        return ids.map((k) => output[k].inputs.images[1]);
+      }, consumers);
+      assert.deepEqual(origins, [2, 2]);
+      await page.close();
+    }
+  }
+} finally {
+  await browser.close();
+}

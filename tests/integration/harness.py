@@ -116,15 +116,39 @@ def _descriptor_files(histories, descriptor_key, output, label):
         for node_output in history.get("outputs", {}).values():
             for descriptor in node_output.get(descriptor_key, ()):
                 if descriptor_key == "images":
-                    assert set(descriptor) == {"filename", "subfolder", "type"}, (
-                        "image descriptor does not contain only standard fields"
-                    )
+                    if "metadata" in descriptor:
+                        # ComfyUI v0.48 enriches preview and output descriptors.
+                        media = descriptor["metadata"]
+                        assert (
+                            isinstance(media, dict)
+                            and media.get("kind") in ("image", "video")
+                            and all(
+                                key
+                                in ("width", "height", "duration", "fps", "frame_count")
+                                and type(value) in (int, float)
+                                for key, value in media.items()
+                                if key != "kind"
+                            )
+                        ), "unexpected media metadata"
+                    assert set(descriptor) - {"metadata"} == {
+                        "filename",
+                        "subfolder",
+                        "type",
+                    }, "image descriptor does not contain only standard fields"
                 filename = descriptor.get("filename")
                 subfolder = descriptor.get("subfolder", "")
                 assert isinstance(filename, str) and isinstance(subfolder, str), (
                     f"{label} descriptor path is invalid"
                 )
                 descriptor_type = descriptor.get("type")
+                if descriptor_type == "input":
+                    # v0.48 LoadVideo reports its selected input in history.
+                    assert (
+                        descriptor_key == "images"
+                        and filename == "video_cutter.mp4"
+                        and subfolder == ""
+                    ), "unexpected input descriptor"
+                    continue
                 assert descriptor_type in {"output", "temp"}, (
                     f"{label} descriptor type is invalid"
                 )
@@ -598,7 +622,7 @@ def _exercise_comfyui(
         "--output-directory",
         str(output),
         "--temp-directory",
-        str(temp_directory),
+        str(workspace),  # ComfyUI appends "temp" to this base.
         "--user-directory",
         str(user_directory),
         "--database-url",
@@ -667,6 +691,21 @@ def _exercise_comfyui(
                     f"{workflow_name} workflow failed: {serialized_history}"
                 )
             histories.append(history)
+            if workflow_name == "pose_studio":
+                _descriptor_files([history], "images", output, "pose preview")
+                pixels = []
+                for sink in ("2", "3"):
+                    (descriptor,) = history["outputs"][sink]["images"]
+                    assert descriptor["type"] == "temp"
+                    path = (temp_directory / descriptor["filename"]).resolve(
+                        strict=True
+                    )
+                    assert path.is_relative_to(temp_directory.resolve())
+                    with Image.open(path) as image:
+                        assert image.mode == "RGB" and image.size == (512, 512)
+                        assert image.getextrema()[0][1] - image.getextrema()[0][0] > 60
+                        pixels.append(image.tobytes())
+                assert pixels[0] != pixels[1], "camera views must differ"
             if workflow_name == "composition_image":
                 _descriptor_files([history], "images", output, "composition preview")
                 previews = history["outputs"]["2"]["images"]

@@ -1,0 +1,158 @@
+.lfgg-pose {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+.lfgg-pose label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.lfgg-pose select {
+  flex: 1;
+}
+.lfgg-pose canvas {
+  width: 100%;
+  height: 164px;
+  object-fit: contain;
+  background: #111;
+}
+.lfgg-studio {
+  --lfgg-surface: var(--comfy-input-bg, #202020);
+  --lfgg-text: var(--input-text, #eee);
+  --lfgg-border: var(--border-color, #808080);
+  --lfgg-secondary: var(--descrip-text, var(--lfgg-text));
+  --lfgg-control-height: 32px;
+  background: var(--comfy-menu-bg, #202020);
+  border: 1px solid var(--lfgg-border);
+  color: var(--lfgg-text);
+  padding: 12px;
+  border-radius: 6px;
+  margin: auto;
+  width: min(96vw, 1700px);
+  height: 94vh;
+  box-sizing: border-box;
+  font: inherit;
+}
+.lfgg-studio[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px;
+}
+.lfgg-studio::backdrop {
+  background: #0009;
+}
+.lfgg-studio :is(header, footer, .lfgg-line) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.lfgg-studio strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.lfgg-studio :is(header strong, [role="status"]) {
+  flex: 1;
+}
+.lfgg-studio .lfgg-workspace {
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr) 272px;
+  gap: 12px;
+  min-height: 0;
+}
+.lfgg-studio :is(aside, section) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+  min-width: 0;
+  padding: 4px;
+}
+.lfgg-studio label {
+  display: grid;
+  grid-template-columns: minmax(64px, auto) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+.lfgg-studio .lfgg-stage {
+  min-height: 0;
+  min-width: 0;
+  background: #111;
+  display: grid;
+  place-items: center;
+  position: relative;
+  overflow: hidden;
+}
+.lfgg-studio .lfgg-frame {
+  position: relative;
+}
+.lfgg-studio canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.lfgg-studio .lfgg-frame canvas + canvas {
+  position: absolute;
+  inset: 0;
+}
+.lfgg-studio button[aria-pressed="true"] {
+  border-color: currentColor;
+  font-weight: 600;
+}
+.lfgg-studio .lfgg-line > * {
+  flex: 1;
+}
+@media (max-width: 900px) {
+  .lfgg-studio .lfgg-workspace {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(300px, 55vh) auto auto;
+    overflow: auto;
+  }
+  .lfgg-studio .lfgg-stage {
+    grid-row: 1;
+  }
+  .lfgg-studio :is(aside, section) {
+    overflow: visible;
+  }
+}
+.lfgg-review .lfgg-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+.lfgg-review .lfgg-stage canvas {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 49%;
+}
+.lfgg-review aside label {
+  display: flex;
+  flex-wrap: wrap;
+}
+.lfgg-review input {
+  min-width: 0;
+  max-width: 100%;
+}
+.lfgg-review p {
+  font-size: 13px;
+  line-height: 1.4;
+  margin: 0;
+}
+.lfgg-review label:has(input[type="checkbox"]) {
+  display: flex;
+}
+.lfgg-review input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.lfgg-review .lfgg-stage canvas {
+  flex: none;
+}

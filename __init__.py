@@ -14,6 +14,7 @@ if __package__:
         ImageDimensionsByMegapixels,
     )
     from .lfgg_nodes.output_gallery import OutputGallery
+    from .lfgg_nodes.pose_studio import PoseStudio
     from .lfgg_nodes.power_lora_loader_folder import PowerLoraLoaderFolder
     from .lfgg_nodes.prompt_assistant import PromptAssistant
     from .lfgg_nodes.prompt_composer import PromptComposer
@@ -40,6 +41,7 @@ else:
         ImageDimensionsByMegapixels,
     )
     from lfgg_nodes.output_gallery import OutputGallery
+    from lfgg_nodes.pose_studio import PoseStudio
     from lfgg_nodes.power_lora_loader_folder import PowerLoraLoaderFolder
     from lfgg_nodes.prompt_assistant import PromptAssistant
     from lfgg_nodes.prompt_composer import PromptComposer
@@ -65,6 +67,7 @@ def _merge_class_mappings(*mappings):
 NODE_CLASS_MAPPINGS = _merge_class_mappings(
     {"LFGG_DimensionsByAspectRatio": DimensionsByAspectRatio},
     {"LFGG_CompositionImageByAspectRatio": CompositionImageByAspectRatio},
+    {"LFGG_PoseStudio": PoseStudio},
     {"LFGG_ImageDimensionsByLongSide": ImageDimensionsByLongSide},
     {"LFGG_ImageDimensionsByPixelBudget": ImageDimensionsByPixelBudget},
     {"LFGG_DimensionsByRatioAndMegapixels": DimensionsByRatioAndMegapixels},
@@ -88,6 +91,7 @@ NODE_CLASS_MAPPINGS = _merge_class_mappings(
 NODE_DISPLAY_NAME_MAPPINGS = {
     "LFGG_DimensionsByAspectRatio": "LFGG Dimensions by Aspect Ratio",
     "LFGG_CompositionImageByAspectRatio": "LFGG Composition Image by Aspect Ratio",
+    "LFGG_PoseStudio": "LFGG Pose Studio",
     "LFGG_ImageDimensionsByLongSide": "LFGG Image Dimensions by Long Side",
     "LFGG_ImageDimensionsByPixelBudget": "LFGG Image Dimensions by Pixel Budget",
     "LFGG_DimensionsByRatioAndMegapixels": "LFGG Dimensions by Ratio and Megapixels",

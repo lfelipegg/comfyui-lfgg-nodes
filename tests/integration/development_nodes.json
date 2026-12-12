@@ -1,0 +1,250 @@
+{
+  "LFGG_PromptAssistant": {
+    "display_name": "LFGG Prompt Assistant",
+    "description": "Asks a user-run llama-server to write a generation prompt from a master prompt, attached skills, a request, and optional images.",
+    "category": "LFGG/text",
+    "input": {
+      "required": {
+        "master_prompt": [
+          "STRING",
+          {
+            "default": "You write prompts for image and video generation models. Follow the attached\nskill exactly. Reply with the final prompt only, no explanation.",
+            "multiline": true,
+            "tooltip": "Reusable standing instructions sent as the system message before the attached skills."
+          }
+        ],
+        "request": [
+          "STRING",
+          {
+            "default": "",
+            "multiline": true,
+            "placeholder": "Describe the prompt to write\u2026",
+            "tooltip": "What to write now. May be empty only when an image is connected."
+          }
+        ],
+        "skills": [
+          "STRING",
+          {
+            "default": "",
+            "multiline": true,
+            "placeholder": "skill-name\nskill-name/references/file.md",
+            "tooltip": "One entry per line: a skill name attaches its SKILL.md; skill-name/relative/file.md also attaches that reference."
+          }
+        ],
+        "model": [
+          [
+            "server default"
+          ],
+          {
+            "default": "server default",
+            "tooltip": "Model id on the llama-server; refresh the list from the server or keep the server default."
+          }
+        ],
+        "vram_policy": [
+          [
+            "share",
+            "keep_llm_loaded",
+            "off"
+          ],
+          {
+            "default": "share",
+            "tooltip": "share moves ComfyUI models to RAM before the call and unloads the language model after it (router mode); keep_llm_loaded skips the unload; off does nothing."
+          }
+        ],
+        "seed": [
+          "INT",
+          {
+            "default": 0,
+            "min": 0,
+            "max": 18446744073709551615,
+            "control_after_generate": true,
+            "tooltip": "Sampler seed; the low 32 bits are sent."
+          }
+        ],
+        "temperature": [
+          "FLOAT",
+          {
+            "default": 0.7,
+            "min": 0.0,
+            "max": 2.0,
+            "step": 0.05,
+            "tooltip": "Sampling temperature."
+          }
+        ],
+        "max_tokens": [
+          "INT",
+          {
+            "default": 1024,
+            "min": 1,
+            "max": 32768,
+            "tooltip": "Maximum reply tokens, including any reasoning."
+          }
+        ]
+      },
+      "optional": {
+        "image_1": [
+          "IMAGE",
+          {
+            "tooltip": "Optional reference images; every batch frame is sent, at most eight across all four inputs."
+          }
+        ],
+        "image_2": [
+          "IMAGE",
+          {
+            "tooltip": "Optional reference images; every batch frame is sent, at most eight across all four inputs."
+          }
+        ],
+        "image_3": [
+          "IMAGE",
+          {
+            "tooltip": "Optional reference images; every batch frame is sent, at most eight across all four inputs."
+          }
+        ],
+        "image_4": [
+          "IMAGE",
+          {
+            "tooltip": "Optional reference images; every batch frame is sent, at most eight across all four inputs."
+          }
+        ]
+      },
+      "hidden": {
+        "unique_id": "UNIQUE_ID"
+      }
+    },
+    "output": [
+      "STRING"
+    ],
+    "output_name": [
+      "prompt"
+    ],
+    "output_tooltips": [
+      "Generated prompt: the model's reply with surrounding whitespace trimmed."
+    ]
+  },
+  "LFGG_DimensionsByRatioAndMegapixels": {
+    "display_name": "LFGG Dimensions by Ratio and Megapixels",
+    "description": "Calculates aligned width and height from a preset or custom ratio under a hard megapixel budget. One megapixel means 1,048,576 pixels.",
+    "category": "LFGG/sizing",
+    "input": {
+      "required": {
+        "aspect_ratio": [
+          "COMBO",
+          {
+            "options": [
+              "1:1",
+              "4:5",
+              "5:4",
+              "3:4",
+              "4:3",
+              "2:3",
+              "3:2",
+              "5:7",
+              "7:5",
+              "9:16",
+              "16:9",
+              "9:21",
+              "21:9",
+              "Custom"
+            ],
+            "tooltip": "Target width-to-height ratio. Select Custom to use the custom ratio inputs."
+          }
+        ],
+        "megapixels": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": 9.5367431640625e-07,
+            "max": 256.0,
+            "step": 0.05,
+            "tooltip": "Hard area ceiling: 1 megapixel = 1,048,576 pixels (1024\u00d71024), not decimal megapixels. Scales proportionally to the budget, then rounds each axis down to divisible_by."
+          }
+        ],
+        "divisible_by": [
+          "INT",
+          {
+            "default": 8,
+            "min": 1,
+            "max": 16384,
+            "tooltip": "Aligns both output dimensions to this exact multiple without exceeding the limit."
+          }
+        ],
+        "custom_ratio_width": [
+          "INT",
+          {
+            "default": 1,
+            "min": 1,
+            "max": 16384,
+            "tooltip": "Width component used only when aspect_ratio is Custom."
+          }
+        ],
+        "custom_ratio_height": [
+          "INT",
+          {
+            "default": 1,
+            "min": 1,
+            "max": 16384,
+            "tooltip": "Height component used only when aspect_ratio is Custom."
+          }
+        ]
+      }
+    },
+    "output": [
+      "INT",
+      "INT"
+    ],
+    "output_name": [
+      "width",
+      "height"
+    ],
+    "output_tooltips": [
+      "Aligned output width in pixels.",
+      "Aligned output height in pixels."
+    ]
+  },
+  "LFGG_ImageDimensionsByMegapixels": {
+    "display_name": "LFGG Image Dimensions by Megapixels",
+    "description": "Calculates aligned width and height from an image's ratio under a hard megapixel budget. Dimensions may exceed the source size; no image is resized. One megapixel means 1,048,576 pixels.",
+    "category": "LFGG/sizing",
+    "input": {
+      "required": {
+        "image": [
+          "IMAGE",
+          {
+            "tooltip": "Image batch used only for its shared width-to-height ratio."
+          }
+        ],
+        "megapixels": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "min": 9.5367431640625e-07,
+            "max": 256.0,
+            "step": 0.05,
+            "tooltip": "Hard area ceiling: 1 megapixel = 1,048,576 pixels (1024\u00d71024), not decimal megapixels. Scales proportionally to the budget, then rounds each axis down to divisible_by."
+          }
+        ],
+        "divisible_by": [
+          "INT",
+          {
+            "default": 8,
+            "min": 1,
+            "max": 16384,
+            "tooltip": "Aligns both output dimensions to this exact multiple."
+          }
+        ]
+      }
+    },
+    "output": [
+      "INT",
+      "INT"
+    ],
+    "output_name": [
+      "width",
+      "height"
+    ],
+    "output_tooltips": [
+      "Aligned target width in pixels; may exceed source width.",
+      "Aligned target height in pixels; may exceed source height."
+    ]
+  }
+}

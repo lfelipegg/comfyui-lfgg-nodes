@@ -1,0 +1,32 @@
+{
+  "1": {
+    "class_type": "LFGG_PoseStudio",
+    "inputs": {
+      "aspect_ratio": "1:1",
+      "long_side": 512,
+      "divisible_by": 8,
+      "custom_ratio_width": 1,
+      "custom_ratio_height": 1,
+      "scene": "{\"version\":1,\"rig\":1,\"backdrop\":\"gray\",\"figures\":[{\"id\":\"person1\",\"name\":\"Figure 1\",\"position\":[0,0,0],\"rotation\":[0,0,0,1],\"height\":1.76,\"build\":1,\"shoulders\":1,\"hips\":1,\"lengths\":{},\"joints\":{\"leftShoulder\":[-0.5,0,0,0.8660254037844386],\"leftElbow\":[-0.5,0,0,0.8660254037844386]},\"pins\":{},\"overrides\":[],\"face\":{\"brows\":0,\"lids\":0,\"mouth\":0,\"jaw\":0},\"gaze\":[0,1.65,3]}],\"cameras\":[{\"id\":\"front\",\"name\":\"Front\",\"position\":[0,0.88,3],\"rotation\":[0,0,0,1],\"fov\":38,\"background\":{\"zoom\":1,\"x\":0.5,\"y\":0.5}},{\"id\":\"side\",\"name\":\"Side\",\"position\":[3,0.88,0],\"rotation\":[0,0.7071067811865476,0,0.7071067811865476],\"fov\":38,\"background\":{\"zoom\":1,\"x\":0.5,\"y\":0.5}}]}",
+      "camera_layout": "front,side"
+    }
+  },
+  "2": {
+    "class_type": "PreviewImage",
+    "inputs": {
+      "images": [
+        "1",
+        2
+      ]
+    }
+  },
+  "3": {
+    "class_type": "PreviewImage",
+    "inputs": {
+      "images": [
+        "1",
+        3
+      ]
+    }
+  }
+}

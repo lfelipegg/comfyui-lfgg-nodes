@@ -160,6 +160,87 @@ The MIT-licensed public Comfy Registry package `lfgg-nodes`, published by
 nodes. Only newly written or provenance-cleared code belongs in it.
 _Avoid_: New pack, modernized legacy pack
 
+### Posing
+
+**Pose Studio**:
+The LFGG editor for arranging figures and generating a pose reference
+image for each output camera.
+_Avoid_: Pose detector, pose sampler
+
+**Figure**:
+One poseable human mannequin in a scene. Each figure has its own pose,
+position, and orientation.
+_Avoid_: Character, model
+
+**Pose**:
+The arrangement of a figure's body parts relative to one another, independent
+of the figure's placement and the camera angle.
+_Avoid_: Shot, placement
+
+**Pose scene**:
+One or more figures arranged together in three dimensions, with one or
+more output cameras framing the same group.
+_Avoid_: Pose batch, pose sequence
+
+**Pose reference image**:
+A single shaded view of a pose scene used to guide body positions and
+composition in image-to-image workflows.
+_Avoid_: Composition seed image, source photo, pose map
+
+**Estimated pose**:
+An editable starting pose inferred from a person in a source photo.
+_Avoid_: Captured motion, ground truth
+
+**Pin**:
+A fixed point in the pose scene where a hand, foot or fingertip should
+stay as the rest of the figure moves. Two hands can share the same point.
+_Avoid_: Joint lock, parent constraint
+
+**Shared reconstruction**:
+An arrangement inferred from one or more views in which every figure has a
+position and scale relative to the others in the same three-dimensional space.
+_Avoid_: Set of estimated poses
+
+**Capture view**:
+One source photo of a pose and the camera information associated with it.
+Several capture views can describe the same instant from different angles.
+_Avoid_: Output camera
+
+**Capture set**:
+The source views of a single pose used together for reconstruction. A
+calibrated set locates all its cameras in one frame with known physical units.
+_Avoid_: Image batch
+
+**Measured joint**:
+A joint located in physical units from matching observations in at least two
+calibrated capture views that pass geometric checks. Its actual error is
+known only when an independent reference is available.
+_Avoid_: Guaranteed joint, ground truth
+
+**Partial reconstruction**:
+A pose scene that includes measured joints and identifies the parts that
+remain estimated.
+_Avoid_: Failed import
+
+**Output camera**:
+A saved viewpoint and framing for a pose reference image. A pose scene can
+have several output cameras.
+_Avoid_: Capture view
+
+**Inspection view**:
+A temporary viewpoint for examining and editing the scene without changing
+any output camera.
+_Avoid_: Output camera
+
+**Background image**:
+The optional photo behind the figures in a rendered pose reference image.
+The user supplies it separately from the capture set.
+_Avoid_: Capture view, source photo
+
+**Gaze target**:
+The point in a pose scene that a figure's eyes are directed toward.
+_Avoid_: Head direction
+
 ### Workflow organization
 
 **Value inspector**:

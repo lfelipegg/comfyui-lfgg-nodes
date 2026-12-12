@@ -95,6 +95,7 @@ def test_v1_registration_and_aspect_ratio_schema_are_exact(monkeypatch):
     assert package.NODE_DISPLAY_NAME_MAPPINGS == {
         "LFGG_DimensionsByAspectRatio": "LFGG Dimensions by Aspect Ratio",
         "LFGG_CompositionImageByAspectRatio": "LFGG Composition Image by Aspect Ratio",
+        "LFGG_PoseStudio": "LFGG Pose Studio",
         "LFGG_ImageDimensionsByLongSide": "LFGG Image Dimensions by Long Side",
         "LFGG_ImageDimensionsByPixelBudget": (
             "LFGG Image Dimensions by Pixel Budget"
@@ -122,6 +123,7 @@ def test_v1_registration_and_aspect_ratio_schema_are_exact(monkeypatch):
     assert list(package.NODE_CLASS_MAPPINGS) == [
         "LFGG_DimensionsByAspectRatio",
         "LFGG_CompositionImageByAspectRatio",
+        "LFGG_PoseStudio",
         "LFGG_ImageDimensionsByLongSide",
         "LFGG_ImageDimensionsByPixelBudget",
         "LFGG_DimensionsByRatioAndMegapixels",
@@ -1174,6 +1176,7 @@ def test_metadata_manifest_and_workflow_match_the_release_contract(
         if (path / "en.md").is_file()
     }
     assert help_ids == {
+        "LFGG_PoseStudio",
         "LFGG_LoadAndCropImage",
         "LFGG_PowerLoraLoaderFolder",
         "LFGG_PromptAssistant",
@@ -1199,6 +1202,7 @@ def test_metadata_manifest_and_workflow_match_the_release_contract(
     for node_id, node in package.NODE_CLASS_MAPPINGS.items():
         if node_id in {
             "LFGG_CompositionImageByAspectRatio",
+            "LFGG_PoseStudio",
             "LFGG_DimensionsByRatioAndMegapixels",
             "LFGG_ImageDimensionsByMegapixels",
             "LFGG_PromptComposer",
@@ -1380,3 +1384,27 @@ def test_metadata_manifest_and_workflow_match_the_release_contract(
             },
         },
     }
+
+
+def test_pose_studio_schema_and_guarded_execution(monkeypatch):
+    package = load_root_package(monkeypatch)
+    node = package.NODE_CLASS_MAPPINGS["LFGG_PoseStudio"]
+    sizing = package.NODE_CLASS_MAPPINGS["LFGG_DimensionsByAspectRatio"]
+    inputs = node.INPUT_TYPES()
+    required = inputs["required"]
+    assert list(required) == [
+        *sizing.INPUT_TYPES()["required"],
+        "scene",
+        "camera_layout",
+    ]
+    assert inputs["optional"]["background"][0] == "IMAGE"
+    assert node.CATEGORY == "LFGG/image"
+    assert node.RETURN_TYPES == ("INT", "INT") + ("IMAGE",) * 8
+    assert node.RETURN_NAMES == (
+        "width",
+        "height",
+        *(f"camera_{i}" for i in range(1, 9)),
+    )
+    args = ("1:1", 128, 8, 1, 1, required["scene"][1]["default"])
+    with pytest.raises(ValueError, match="camera_layout"):
+        node().render(*args, "wrong")
