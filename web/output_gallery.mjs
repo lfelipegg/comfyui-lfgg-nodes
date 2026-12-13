@@ -34,6 +34,7 @@ export function buildOutputViewUrl(item, { preview } = {}) {
     subfolder: item?.subfolder ?? "",
     type: "output",
   });
+  query.set("v", [item.mtime, item.size, item.kind, item.extension].join("-"));
   if (preview) query.set("preview", preview);
   return `/view?${query}`;
 }
@@ -479,6 +480,7 @@ export function installOutputGallery(
   };
 
   const apply = (result) => {
+    const previous = selectedItem();
     if (!result || !Array.isArray(result.items)) throw new Error("Output gallery returned an invalid listing");
     const items = result.items.filter(validItem);
     const nextKey = selectAfterRefresh({
@@ -491,7 +493,8 @@ export function installOutputGallery(
     controller.items = items;
     controller.keys = new Set(items.map(itemKey));
     controller.truncated = result.truncated === true;
-    const changed = nextKey !== controller.selectedKey;
+    const changed = nextKey !== controller.selectedKey ||
+      (previous && !sameItem(previous, selectedItem()));
     controller.selectedKey = nextKey;
     renderTiles();
     if (changed || !controller.previewMedia) renderPreview();

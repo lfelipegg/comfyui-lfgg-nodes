@@ -35,6 +35,18 @@ export function installStringJoin(node, { LiteGraph } = {}) {
   const state = () => node.properties[STATE_KEY];
   const linked = (slot) => slot?.link != null;
 
+  const refreshLabels = () => {
+    const inputs = slots();
+    for (const [i, slot] of inputs.entries()) {
+      const available = i === inputs.length - 1 && !linked(slot);
+      const next = label(i + 1) + (available ? " · available" : "");
+      if (slot.label === next) continue;
+      // As in Routing Organizer, notify the shallow Nodes 2.0 slot list.
+      const Slot = Object.getPrototypeOf(slot).constructor;
+      node.inputs[node.inputs.indexOf(slot)] = new Slot({ ...slot, label: next }, node);
+    }
+  };
+
   controls.normalize = () => {
     node.properties ??= {};
     const saved = node.properties[STATE_KEY] ?? {};
@@ -48,9 +60,9 @@ export function installStringJoin(node, { LiteGraph } = {}) {
     for (const [offset, slot] of slots().entries()) {
       const index = offset + 1;
       slot.name = `text_${index}`;
-      slot.label = label(index);
       slot.type = "STRING";
     }
+    refreshLabels();
     if (node.outputs?.[0]) node.outputs[0].name = "text";
     if (!node.title || node.title === STRING_JOIN_ID) node.title = STRING_JOIN_NAME;
     return state();
@@ -67,6 +79,7 @@ export function installStringJoin(node, { LiteGraph } = {}) {
     originalConnectionsChange?.apply(this, arguments);
     const text = slots().includes(slot) ? slot : node.inputs?.[index];
     if (isConnected && type === LiteGraph.INPUT && (link || linked(text))) controls.activate(text);
+    if (type === LiteGraph.INPUT) refreshLabels();
   };
 
   const originalConfigure = node.onConfigure;

@@ -542,6 +542,46 @@ def run_installed_comfyui(
     )
 
 
+def _exercise_crop_cache(base_url, directory):
+    # Create after schema discovery so the packaged picker fixture stays exact.
+    target = directory / "cache-check.png"
+    inputs = dict(image=target.name, ratio_width=1, ratio_height=1,
+                  crop_x=0, crop_y=0, crop_width=4, crop_height=4)
+    prompt = {
+        "81": {"class_type": "LFGG_LoadAndCropImage", "inputs": inputs},
+        "82": {"class_type": "PreviewImage", "inputs": {"images": ["81", 0]}},
+        "83": {
+            "class_type": "LFGG_ImageDimensionsByLongSide",
+            "inputs": {"image": ["81", 0], "long_side": 32, "divisible_by": 1},
+        },
+        "84": {"class_type": "LFGG_ValueInspector", "inputs": {"value": ["83", 0]}},
+    }
+    hits = []
+    for step in range(4):
+        if step in (0, 3):
+            # Only replace the disposable fixture we created ourselves.
+            if step:
+                target.unlink()
+            with target.open("xb") as stream:
+                Image.new("RGB", (6, 4), (step, 0, 0)).save(stream, format="PNG")
+        inputs["crop_x"] = int(step >= 2)
+        response = _request_json(base_url, "/prompt", payload={"prompt": prompt})
+        history = _wait_for_history(base_url, response["prompt_id"])
+        assert history_succeeded(history)
+        cached = {
+            node
+            for event, data in history["status"]["messages"]
+            if event == "execution_cached"
+            for node in data["nodes"]
+        }
+        # Cached parents may have no new UI event in history.
+        if "83" not in cached or "83" in history["outputs"]:
+            assert history["outputs"]["83"]["lfgg_size"] == [[4, 4]]
+        assert ("81" in cached) == ("82" in cached) == ("83" in cached)
+        hits.append("81" in cached)
+    return hits
+
+
 def _exercise_comfyui(
     *,
     checkout,
@@ -691,6 +731,10 @@ def _exercise_comfyui(
                     f"{workflow_name} workflow failed: {serialized_history}"
                 )
             histories.append(history)
+            if workflow_name == "sizing":
+                assert history["outputs"]["1"]["lfgg_size"] == [[1024, 576]]
+                assert history["outputs"]["5"]["lfgg_size"] == [[512, 288]]
+                assert history["outputs"]["8"]["lfgg_size"] == [[384, 216]]
             if workflow_name == "pose_studio":
                 _descriptor_files([history], "images", output, "pose preview")
                 pixels = []
@@ -707,6 +751,7 @@ def _exercise_comfyui(
                         pixels.append(image.tobytes())
                 assert pixels[0] != pixels[1], "camera views must differ"
             if workflow_name == "composition_image":
+                assert history["outputs"]["1"]["lfgg_size"] == [[512, 288, 2]]
                 _descriptor_files([history], "images", output, "composition preview")
                 previews = history["outputs"]["2"]["images"]
                 assert len(previews) == 2, "composition preview batch count changed"
@@ -728,6 +773,13 @@ def _exercise_comfyui(
                     "composition batch repeated an image"
                 )
 
+        crop_cached = (
+            _exercise_crop_cache(base_url, input_directory)
+            if crop_workflow else []
+        )
+        assert "IS_CHANGED() got an unexpected keyword" not in log_path.read_text(
+            errors="replace"
+        )
         output_root = output.resolve()
         files = _confined_files(output_root, "*.latent", "latent")
         image_files = _confined_files(output_root, "*.png", "PNG")
@@ -843,6 +895,7 @@ print(json.dumps(details))
         }
         _failure_log(log_path, protected_paths, metadata=serialized_workflows)
         return {
+            "crop_cached": crop_cached,
             "registered_ids": sorted(manifest["nodes"]),
             "output_files": relative_files,
             "output_shapes": output_shapes,

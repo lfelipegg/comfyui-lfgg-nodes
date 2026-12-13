@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  alignedSize,
   fitRatio,
   installRatioPreview,
   previewState,
@@ -226,7 +227,7 @@ test("installs a derived preview and conditionally hides custom controls", () =>
   assert.equal(preview.serialize, false);
   assert.equal(preview.options.serialize, false);
   assert.ok(preview.computeSize()[1] >= 80);
-  assert.ok(preview.computeSize()[1] <= 104);
+  assert.ok(preview.computeSize()[1] <= 128);
   assert.equal(preview.normalized, true);
   assert.equal(customHeight.hidden, true);
   assert.equal(customWidth.options.hidden, true);
@@ -389,7 +390,7 @@ test("gives extreme ratios extra room and places their labels outside the shape"
   const preview = installRatioPreview(node);
   const context = recordingContext();
 
-  assert.equal(preview.computeSize()[1], 104);
+  assert.equal(preview.computeSize()[1], 128);
   preview.draw(context, node, 320, 10, 20, false);
 
   const shape = context.calls.filter(([name]) => name === "roundRect")[1];
@@ -486,4 +487,55 @@ test("reuses one preview and ignores incomplete or unrelated nodes", () => {
     }),
     undefined,
   );
+});
+
+test("aligned captions match sizing rules, batch guard and last linked result", () => {
+  const node = fakeNode();
+  node.comfyClass = "LFGG_CompositionImageByAspectRatio";
+  node.widgets.push({ name: "batch_size", value: 2 });
+  const preview = installRatioPreview(node);
+  assert.deepEqual(preview.caption(), ["Aligned 1024 × 576", "1,179,648 / 16,777,216 pixels"]);
+  const get = name => node.widgets.find(w => w.name === name);
+  get("aspect_ratio").value = "1:1";
+  get("long_side").value = 4096;
+  assert.match(preview.caption()[1], /Over/);
+  get("divisible_by").value = 5000;
+  assert.match(preview.caption()[0], /No aligned/);
+  node.inputs = [{ name: "long_side", link: 0 }];
+  assert.match(preview.caption()[0], /Run/);
+  node.onExecuted({ lfgg_size: [[640, 640, 2]] });
+  assert.match(preview.caption()[0], /Last.*640 × 640/);
+  assert.match(preview.caption()[1], /819,200/);
+  const mp = fakeNode();
+  mp.comfyClass = "LFGG_DimensionsByRatioAndMegapixels";
+  mp.widgets[1] = { name: "megapixels", value: 1 };
+  assert.equal(installRatioPreview(mp).caption()[0], "Aligned 1360 × 768");
+});
+
+test("image sizing waits for a real result without adding prompt inputs", () => {
+  const node = fakeNode();
+  node.comfyClass = "LFGG_ImageDimensionsByLongSide";
+  node.widgets = node.widgets.slice(1, 3);
+  const preview = installRatioPreview(node);
+  assert.match(preview.caption()[0], /Run/);
+  node.onExecuted({ lfgg_size: [[880, 464]] });
+  assert.match(preview.caption()[0], /Last.*880 × 464/);
+  assert.equal(preview.serialize, false);
+});
+
+test("local size caches the backend's fidelity, area and hard ceiling examples", () => {
+  const node = fakeNode();
+  for (const [ratio, cap, align, expected] of [
+    ["16:9", 1025, 64, [1024, 576]],
+    ["4:5", 128, 32, [96, 128]],
+    ["Custom", 1024, 8, [936, 504]],
+    ["1:1", 32, 64, undefined],
+  ]) {
+    [ratio, cap, align, 13, 7].forEach((v, i) => { node.widgets[i].value = v; });
+    const size = alignedSize(node);
+    assert.deepEqual(size, expected);
+    assert.equal(alignedSize(node), size);
+  }
+  node.widgets[1] = { name: "megapixels", value: 0.001 };
+  assert.equal(alignedSize(node), undefined);
 });

@@ -1,3 +1,4 @@
+import { pixelBudget } from "../ratio_preview.mjs";
 import { resolveFollow, restoreShots } from "./follow.mjs";
 import { angleView, fitView, pivotInFrame, targetFrame, targets, visible } from "./framing.mjs";
 import { checked, orbit, pan, viewpoint } from "./camera.mjs";
@@ -28,6 +29,12 @@ import { viewport } from "./viewport.mjs";
 import { dispose, draw, drawGuide } from "./preview.mjs";
 
 import { button, disclosure, element, inspect, line, select } from "./controls.mjs";
+
+export function cameraBudget(size, count, linked) {
+  if (!size) return "No aligned local size. Check the sizing inputs.";
+  const prefix = linked ? "Linked estimate · " : "";
+  return prefix + size.join(" × ") + " × " + count + " · " + pixelBudget(size, count).label;
+}
 
 export function edit(
   initial,
@@ -597,10 +604,40 @@ export function edit(
       ui.settle(name.replace(/Tip$/, "3"));
     });
   };
+  const budget = element("output");
+  budget.setAttribute("aria-label", "Camera pixel budget");
+  const savedState = () => JSON.stringify([draft, metadata]);
+  const applied = savedState();
+  const dismiss = () => {
+    ui.endDrag();
+    ui.finish();
+    settleCameras();
+    if (savedState() === applied) return dialog.close();
+    const prompt = element("dialog");
+    prompt.className = "lfgg-choice";
+    prompt.setAttribute("aria-label", "Discard draft?");
+    const keep = button("Keep editing", () => prompt.close());
+    prompt.append(
+      element("strong", "Discard changes to this scene?"),
+      element("p", "Saved library entries will stay in this browser."),
+      line(keep, button("Discard", () => {
+        prompt.close();
+        dialog.close();
+      })),
+    );
+    prompt.onclose = () => prompt.remove();
+    dialog.append(prompt);
+    prompt.showModal();
+    keep.focus();
+  };
+  dialog.addEventListener("cancel", event => {
+    event.preventDefault();
+    dismiss();
+  });
   footer.append(
     status,
-    element("span", "Apply saves the whole draft"),
-    button("Cancel", () => dialog.close()),
+    budget,
+    button("Cancel", dismiss),
     button("Apply", () => {
       try {
         ui.endDrag();
@@ -805,6 +842,7 @@ export function edit(
     ui.endDrag();
     ui.finish();
     const warning = settleCameras();
+    budget.textContent = cameraBudget(options.size, draft.cameras.length, options.unresolved);
     const switching = dialog.classList.contains("lfgg-composing") !== ui.composing;
     dialog.classList.toggle("lfgg-composing", ui.composing);
     const focused = document.activeElement;

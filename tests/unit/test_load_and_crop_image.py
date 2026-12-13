@@ -672,3 +672,56 @@ def test_rejects_invalid_or_impossible_geometry(arguments, message):
 
     with pytest.raises(ValueError, match=message):
         resolve_crop(**values)
+
+
+@pytest.mark.parametrize(
+    "mode, opacity", [("P", 0), ("P", 128), ("RGB", 0), ("RGBA", 0)]
+)
+def test_oriented_png_transparency_at_offset(monkeypatch, tmp_path, mode, opacity):
+    pixels = Image.new(mode, (1, 3))
+    options = {}
+    if mode == "P":
+        pixels.putpalette([10, 20, 30, 40, 50, 60])
+        pixels.putdata([1, 0, 1])
+        options["transparency"] = bytes([opacity, 255])
+    elif mode == "RGB":
+        pixels.putpixel((0, 1), (10, 20, 30))
+        options["transparency"] = (10, 20, 30)
+    else:
+        pixels.putpixel((0, 1), (10, 20, 30, 0))
+        pixels.putpixel((0, 0), (0, 0, 0, 255))
+    orientation = Image.Exif()
+    orientation[274] = 6
+    pixels.save(tmp_path / "source.png", exif=orientation, **options)
+    install_folder_paths(monkeypatch, tmp_path)
+    image, mask = LoadAndCropImage().load_and_crop(
+        "source.png", 2, 1, 1, 0, 2, 1
+    )["result"]
+    assert image.shape == (1, 1, 2, 3)
+    assert torch.equal(image[0, 0, 0], torch.tensor([10, 20, 30]) / 255)
+    assert mask.shape == (1, 1, 2)
+    assert mask.flatten().tolist() == pytest.approx([1 - opacity / 255, 0])
+
+
+def test_full_cache_inputs(monkeypatch, tmp_path):
+    install_folder_paths(monkeypatch, tmp_path)
+    Image.new("RGB", (5, 4)).save(tmp_path / "source.png")
+    key = LoadAndCropImage.IS_CHANGED(
+        image="source.png", ratio_width=1, ratio_height=1,
+        crop_x=1, crop_y=0, crop_width=4, crop_height=4,
+    )
+    assert key == LoadAndCropImage.IS_CHANGED("source.png")
+
+
+def test_picker_only_lists_host_image_extensions(monkeypatch, tmp_path):
+    install_folder_paths(monkeypatch, tmp_path)
+    (tmp_path / "nested").mkdir()
+    (tmp_path / "nested/spoof.PNG").write_bytes(b"bad")
+    (tmp_path / "clip.mp4").touch()
+    sys.modules["folder_paths"].filter_files_content_types = (
+        lambda files, kinds: [f for f in files if f.lower().endswith(".png")]
+    )
+    options = LoadAndCropImage.INPUT_TYPES()["required"]["image"][1]["options"]
+    assert options == ["nested/spoof.PNG"]
+    with pytest.raises(ValueError):
+        load_default_crop("nested/spoof.PNG")

@@ -70,14 +70,13 @@ function menu(choices, event, select) {
     value: choice.value,
     disabled: choice.disabled,
   }));
-  new ContextMenu(items, {
+  return new ContextMenu(items, {
     event,
     className: "dark",
     callback: (item) => {
       if (!item?.disabled) select(item?.value ?? item?.content ?? item);
     },
   });
-  return true;
 }
 
 function wildcardPicker(document, select, insert) {
@@ -311,14 +310,37 @@ export function installPromptComposer(
   });
   selectors.append(wildcard.label, style.label);
   actions.append(refresh, status);
+  const linked = () => node.inputs?.some(slot => slot.name === "prompt_template" && slot.link != null);
   const picker = wildcardPicker(document, wildcard.select, (token) => {
-    insertToken(node, input, `${token}, `);
+    if (!linked()) insertToken(node, input, `${token}, `);
   });
   root.append(selectors, picker.panel, actions);
   initializeRoot(node, root, document, wildcard.label.children[0]);
 
-  const setStatus = (message) => {
-    status.textContent = message;
+  let libraryStatus = "";
+  let styleMenu;
+  let generation = 0;
+  const syncLock = () => {
+    const locked = linked();
+    if (locked) {
+      generation++;
+      styleMenu?.close?.();
+      styleMenu = undefined;
+      picker.close(false);
+    }
+    wildcard.select.disabled = locked || !wildcardOptions?.some(item => !item.disabled);
+    style.select.disabled = locked || !styleOptions?.some(item => !item.disabled);
+    status.textContent = locked ? "Template controlled upstream. Disconnect to insert here." : libraryStatus;
+  };
+  const setStatus = message => {
+    libraryStatus = message;
+    syncLock();
+  };
+  const connections = node.onConnectionsChange;
+  node.onConnectionsChange = function (...args) {
+    const result = connections?.apply(this, args);
+    syncLock();
+    return result;
   };
 
   let loaded = false;
@@ -375,11 +397,11 @@ export function installPromptComposer(
   };
 
   const insertWildcard = (value) => {
-    if (value) insertToken(node, input, `__${value}__, `);
+    if (value && !linked()) insertToken(node, input, `__${value}__, `);
     wildcard.select.value = "";
   };
   const insertStyle = (value) => {
-    if (value) insertToken(node, input, `[[style:${value}]], `);
+    if (value && !linked()) insertToken(node, input, `[[style:${value}]], `);
     style.select.value = "";
   };
   const openWildcards = (event) => {
@@ -397,9 +419,12 @@ export function installPromptComposer(
     insertWildcard(wildcard.select.value);
   });
   style.select.addEventListener("pointerdown", (event) => {
-    if (!style.select.disabled && styleOptions && menu(styleOptions, event, insertStyle)) {
-      event.preventDefault?.();
-    }
+    if (style.select.disabled || !styleOptions || linked()) return;
+    const opened = generation;
+    styleMenu = menu(styleOptions, event, value => {
+      if (opened === generation) insertStyle(value);
+    });
+    if (styleMenu) event.preventDefault?.();
   });
   style.select.addEventListener("change", () => {
     insertStyle(style.select.value);

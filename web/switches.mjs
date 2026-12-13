@@ -1,3 +1,6 @@
+import { UI, canvasTheme, drawIdentity, resolvedWidth } from "./node_ui.mjs";
+import { omitPresentationValues } from "./editor_view.mjs";
+
 export const BOOLEAN_SWITCH_ID = "LFGG_BooleanSwitch";
 export const BOOLEAN_SWITCH_NAME = "LFGG Boolean Switch";
 export const INDEX_SWITCH_ID = "LFGG_IndexSwitch";
@@ -68,6 +71,44 @@ export function installSwitch(node, kind, { LiteGraph } = {}) {
   const state = () => node.properties[STATE_KEY];
   const linked = (slot) => slot?.link != null;
 
+  const selectorName = kind === "boolean" ? "condition" : "index";
+  const selector = node.widgets?.find(w => w.name === selectorName);
+  const selection = () => {
+    if (linked(node.inputs?.find(slot => slot.name === selectorName))) return "Selector controlled upstream";
+    const index = Number(selector?.value);
+    const label = branchLabel(kind, index);
+    return linked(slots()[index]) ? "▶ " + label : "▶ " + label + " · missing branch";
+  };
+  const cue = selector && node.addCustomWidget?.({
+    type: "lfgg_switch_selection", name: "lfgg_switch_selection",
+    serialize: false, options: { serialize: false },
+    computeSize: () => [0, UI.controlHeight],
+    draw(ctx, owner, width, y) {
+      const theme = canvasTheme();
+      drawIdentity(ctx, UI.inset, y + 10, theme.background);
+      ctx.fillStyle = theme.text;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.font = `${UI.secondarySize}px sans-serif`;
+      ctx.fillText(selection(), UI.inset + 11, y + 16, Math.max(1,
+        resolvedWidth(owner, width, cue.y === 0 && y === 1) - 2 * UI.inset - 11));
+    },
+  });
+  const refreshCue = () => {
+    if (!cue || cue.label === selection()) return;
+    cue.label = selection();
+    cue.triggerDraw?.();
+    dirty(node);
+  };
+  if (selector) {
+    const callback = selector.callback;
+    selector.callback = function (...args) {
+      const result = callback?.apply(this, args);
+      refreshCue();
+      return result;
+    };
+  }
+
   controls.normalize = () => {
     node.properties ??= {};
     const saved = node.properties[STATE_KEY] ?? {};
@@ -92,6 +133,7 @@ export function installSwitch(node, kind, { LiteGraph } = {}) {
       node.title = name;
     }
     controls.applyType(state().type);
+    refreshCue();
     return state();
   };
 
@@ -155,6 +197,7 @@ export function installSwitch(node, kind, { LiteGraph } = {}) {
     if (isConnected && type === LiteGraph.INPUT && (link || linked(branch))) {
       controls.activate(branch);
     }
+    refreshCue();
     queueMicrotask(() => controls.recompute());
   };
 
@@ -190,6 +233,7 @@ export function installSwitch(node, kind, { LiteGraph } = {}) {
     controls.normalize();
     serialized.properties ??= {};
     serialized.properties[STATE_KEY] = { ...state() };
+    if (cue) omitPresentationValues(node, serialized, [cue]);
   };
 
   node[installed] = controls;

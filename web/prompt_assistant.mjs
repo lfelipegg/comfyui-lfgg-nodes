@@ -187,7 +187,29 @@ export function installPromptAssistant(
   const refreshModels = button(document, "Refresh models", "refresh-models");
   const modelStatus = statusLine(document, "model-status");
   modelRow.append(refreshModels, modelStatus);
-  root.append(heading, summary, locks, list, skillsStatus, modelRow);
+  const policyHint = statusLine(document, "memory-policy");
+  const policy = widgetNamed(node, "vram_policy");
+  let serverMode;
+  const showPolicy = () => {
+    const shared = "Moves ComfyUI models to RAM. ";
+    policyHint.textContent = linked(node, "vram_policy") ? "Memory policy controlled upstream."
+      : policy?.value === "off" ? "No model memory changes."
+      : policy?.value === "keep_llm_loaded" ? shared + "The language model stays loaded."
+      : serverMode === "single" ? shared + "Single-model mode keeps the language model loaded."
+      : shared + (linked(node, "model") || modelWidget.value === SERVER_DEFAULT_MODEL
+        ? "Server default can unload every loaded router model. Choose an explicit model on shared servers."
+        : "Router mode unloads only the selected model.") +
+        (serverMode ? "" : " Single-model mode keeps it loaded.");
+  };
+  for (const widget of [modelWidget, policy].filter(Boolean)) {
+    const callback = widget.callback;
+    widget.callback = function (...args) {
+      const result = callback?.apply(this, args);
+      showPolicy();
+      return result;
+    };
+  }
+  root.append(heading, summary, locks, list, skillsStatus, modelRow, policyHint);
   initializeRoot(node, root, document, title);
 
   let catalog;
@@ -201,7 +223,6 @@ export function installPromptAssistant(
     skillsWidget.callback?.(text);
     if (skillsWidget.inputEl) skillsWidget.inputEl.value = text;
     node.setDirtyCanvas?.(true, true);
-    render();
   };
 
   const renderSummary = () => {
@@ -231,7 +252,7 @@ export function installPromptAssistant(
   };
 
   const fileExpanded = new Set();
-  const renderList = () => {
+  const rebuildList = () => {
     list.replaceChildren();
     list.hidden = !expanded;
     if (!expanded) return;
@@ -323,8 +344,20 @@ export function installPromptAssistant(
   let domWidget;
   const render = () => {
     renderLocks();
+    showPolicy();
     renderSummary();
-    renderList();
+    const active = document.activeElement;
+    const scroll = list.scrollTop;
+    const controls = () => [...list.querySelectorAll("input,button")].filter(el => !el.disabled);
+    const index = active && list.contains(active) ? controls().indexOf(active) : -1;
+    rebuildList();
+    if (index >= 0) {
+      const available = controls();
+      const same = available.find(el => el.dataset.role === active.dataset.role &&
+        el.dataset.id === active.dataset.id && el.dataset.name === active.dataset.name);
+      (same ?? available[Math.min(index, available.length - 1)] ?? disclosure).focus({ preventScroll: true });
+    }
+    list.scrollTop = scroll;
     disclosure.textContent = expanded ? "Collapse" : "Expand";
     disclosure.setAttribute("aria-expanded", String(expanded));
     view?.fit(true);
@@ -377,6 +410,8 @@ export function installPromptAssistant(
       try {
         const result = await fetchModels();
         if (!result || !Array.isArray(result.models)) throw new Error("Models are unavailable");
+        serverMode = result.mode;
+        showPolicy();
         const ids = result.models.map((model) => String(model.id)).filter(Boolean);
         modelWidget.options ??= {};
         modelWidget.options.values = [SERVER_DEFAULT_MODEL, ...ids];

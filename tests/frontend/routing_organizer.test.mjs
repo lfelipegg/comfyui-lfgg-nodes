@@ -595,3 +595,40 @@ test("modern routing retains labels and rename actions without persisting its fo
   node.onSerialize(restored);
   assert.deepEqual(restored.properties.lfgg_routing_channels, serialized.properties.lfgg_routing_channels);
 });
+
+test("keyboard channel menu operates on paired sockets and returns focus", () => {
+  const graph = new FakeGraph();
+  const node = graph.add(new FakeNode());
+  node.widgets = [];
+  let focused;
+  const document = { createElement: tag => ({
+    tag, style: {}, dataset: {}, children: [], setAttribute() {},
+    append(...items) { this.children.push(...items); },
+    replaceChildren(...items) { this.children = items; },
+    focus() { focused = this; },
+    showModal() { this.open = true; },
+    close() { this.open = false; this.onclose?.(); },
+  }) };
+  node.addDOMWidget = (name, type, element, options) => {
+    const widget = { name, type, element, options };
+    node.widgets.push(widget);
+    return widget;
+  };
+  const controls = installRoutingOrganizer(node, { LiteGraph: liteGraph, document });
+  const [button, dialog] = node.widgets[0].element.children;
+  assert.equal(button.textContent, "Channel actions");
+  button.onclick();
+  const action = name => dialog.children.find(c => c.textContent === name);
+  action("Add channel").onclick();
+  assert.equal(node.inputs.length, 2);
+  assert.equal(focused, button);
+  controls.rename(0, "First");
+  button.onclick();
+  assert.ok(action("Rename channel"));
+  action("Remove channel").onclick();
+  assert.equal(node.inputs.length, 1);
+  assert.equal(focused, button);
+  const saved = { widgets_values: [null] };
+  node.onSerialize(saved);
+  assert.deepEqual(saved.widgets_values, []);
+});

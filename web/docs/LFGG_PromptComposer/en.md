@@ -51,3 +51,6 @@ reads only its fixed user configuration and the configured local libraries; it
 makes no network requests and writes no files. Refresh visits at most 10,000
 wildcard-library entries, including directories and non-`.txt` files; the
 styles CSV is limited to 4 MiB and each decoded field to 128 KiB.
+
+Connecting the template closes pending pickers and disables both insertion
+controls. Disconnect it to edit the original local text.

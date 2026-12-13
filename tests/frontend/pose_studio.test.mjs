@@ -253,3 +253,12 @@ test("direct knee rotation releases only automatic support on the edited side", 
   prepareRotation(p, "leftKnee");
   assert.equal(p.plants.left.mode, "flat");
 });
+
+test("camera budget counts created views, labels linked estimates and includes the cap", async () => {
+  const { cameraBudget } = await import("../../web/pose_studio/editor.mjs");
+  assert.match(cameraBudget([2048, 2048], 1, true), /estimate.*2048 × 2048 × 1.*4,194,304/i);
+  assert.match(cameraBudget([2048, 2048], 4), /16,777,216 \/ 16,777,216/);
+  assert.doesNotMatch(cameraBudget([2048, 2048], 4), /Over/);
+  assert.match(cameraBudget([2048, 2048], 5), /Over/);
+  assert.match(cameraBudget(undefined, 1), /No aligned/);
+});

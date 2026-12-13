@@ -27,3 +27,11 @@ every active row has been applied.
 Refresh node definitions after adding or removing LoRA files. A missing saved
 folder stays visible with no add choices, and existing rows remain unchanged.
 A missing selected file fails execution with an actionable `LFGG` error.
+
+Add is disabled for empty or missing folders. With no active rows, both
+inputs pass through unchanged. Picker defaults in the prompt never replace
+an enabled file.
+
+When you switch back to combined strengths, the confirmation counts rows
+with unequal strengths, including disabled rows. Confirm to copy the model
+strength to CLIP in those rows. Cancel keeps both strengths separate.

@@ -491,3 +491,13 @@ def test_module_import_does_not_import_comfy_boundaries(monkeypatch):
 
     assert "folder_paths" not in sys.modules
     assert "nodes" not in sys.modules
+
+
+def test_empty_picker_keeps_original_objects(monkeypatch, tmp_path):
+    calls = install_comfy_stubs(monkeypatch, tmp_path, [])
+    model, clip = object(), object()
+    result = power_lora.PowerLoraLoaderFolder().load_loras(
+        model, clip, ALL_LORAS, NO_LORAS
+    )
+    assert result[0] is model and result[1] is clip
+    assert calls.resolved == []

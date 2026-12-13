@@ -29,10 +29,14 @@ never attached.
 server knows; a saved id that is no longer listed is kept and marked. Keep
 `server default` to let the server pick.
 
-**vram_policy** `share` (default) moves ComfyUI's loaded models to RAM before
-the call and, when the server runs in router mode, unloads the language model
-afterwards so the next sampler gets the GPU back. In single-model mode the node
-only logs a warning. `keep_llm_loaded` skips the unload; `off` does nothing.
+With **share** and **server default**, the node can unload every loaded
+router model. On a shared server, select an explicit model to limit unloading
+to that model.
+
+The default **share** policy moves ComfyUI models to RAM before the call.
+Afterwards it asks a router to unload models. A single-model server keeps
+its model loaded and the node logs a warning. **keep_llm_loaded** moves
+ComfyUI models to RAM only. **off** skips both steps.
 
 Up to four optional images may be connected; every batch frame counts, eight
 images at most. Frames are downscaled to a 1024 px long side and sent as JPEG,
@@ -42,3 +46,6 @@ with `--mmproj`).
 The reply streams into ComfyUI's progress text. Empty replies, missing skills,
 oversized attachments, unreachable servers, and timeouts fail with an
 actionable error; the node never returns a blank prompt.
+
+Keyboard focus and list scroll stay with the selected skill or reference
+during picker changes.

@@ -27,3 +27,9 @@ when that image becomes ready.
 The packaged example workflow requires `load_and_crop_image.png`. Copy
 `workflows/load_and_crop_image.png` from the node pack to
 `ComfyUI/input/load_and_crop_image.png` before running it.
+
+Wiring consumers leaves the crop intact. Execution preserves both authored
+ratio values. PNG palette transparency and color keys contribute to the mask.
+
+The picker filters by host image extensions. Decoding and single-frame
+checks still run on load. Replacing the file invalidates its cached crop.

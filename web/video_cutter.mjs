@@ -62,6 +62,7 @@ export function formatTimecode(seconds) {
 }
 
 export function parseTimecode(value) {
+  if (/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(String(value).trim())) return Number(value);
   const match = /^(\d+):([0-5]\d):([0-5]\d)(?:\.(\d{1,3}))?$/.exec(String(value).trim());
   if (!match) return undefined;
   const milliseconds = Number((match[4] ?? "0").padEnd(3, "0"));
@@ -193,7 +194,7 @@ export function installVideoCutter(
   endTimeInput.dataset.role = "end-timecode";
   const firstFrameInput = element(document, "input", { type: "number", min: "0", step: "1" });
   firstFrameInput.dataset.role = "first-frame";
-  const lastFrameInput = element(document, "input", { type: "number", min: "0", step: "1" });
+  const lastFrameInput = element(document, "input", { type: "number", min: "-1", step: "1" });
   lastFrameInput.dataset.role = "last-frame";
   const labeledField = (input, caption, help) => {
     input.title = help;
@@ -206,8 +207,8 @@ export function installVideoCutter(
     return label;
   };
   const fields = element(document, "div", {},
-    labeledField(startTimeInput, "Start time", "Included start, in HH:MM:SS.mmm."),
-    labeledField(endTimeInput, "End time (exclusive)", "First time outside the selection, in HH:MM:SS.mmm."),
+    labeledField(startTimeInput, "Start time", "Included start, in seconds or HH:MM:SS.mmm."),
+    labeledField(endTimeInput, "End time (exclusive)", "First time outside the selection, in seconds or HH:MM:SS.mmm."),
     labeledField(firstFrameInput, "First frame", "Included first frame, counted from zero."),
     labeledField(lastFrameInput, "Last frame (inclusive)", "Included last frame, counted from zero."));
   Object.assign(fields.style, {
@@ -296,8 +297,8 @@ export function installVideoCutter(
     lastFrameInput.disabled = unavailable || (controller.lastMode === "Frames" && endLocked);
     previous.disabled = unavailable;
     next.disabled = unavailable;
-    setStart.disabled = unavailable;
-    setEnd.disabled = unavailable;
+    setStart.disabled = unavailable || startLocked;
+    setEnd.disabled = unavailable || endLocked;
     loop.disabled = unavailable;
     const timeMode = controller.lastMode === "Time";
     fields.children[0].hidden = fields.children[1].hidden = !timeMode;
@@ -338,12 +339,12 @@ export function installVideoCutter(
   };
   const writeWidgets = () => {
     if (!controller.metadata) return;
-    startTime.value = frameTime(controller.startFrame);
-    endTime.value = controller.endFrame === controller.metadata.nominal_frame_count
+    if (!linked(node, startTime.name)) startTime.value = frameTime(controller.startFrame);
+    if (!linked(node, endTime.name)) endTime.value = controller.endFrame === controller.metadata.nominal_frame_count
       ? -1
       : frameTime(controller.endFrame);
-    firstFrame.value = controller.startFrame;
-    lastFrame.value = controller.endFrame === controller.metadata.nominal_frame_count
+    if (!linked(node, firstFrame.name)) firstFrame.value = controller.startFrame;
+    if (!linked(node, lastFrame.name)) lastFrame.value = controller.endFrame === controller.metadata.nominal_frame_count
       ? -1
       : controller.endFrame - 1;
   };
@@ -540,36 +541,38 @@ export function installVideoCutter(
   });
   startHandle.addEventListener("input", () => setSelection(Number(startHandle.value), controller.endFrame));
   endHandle.addEventListener("input", () => setSelection(controller.startFrame, Number(endHandle.value)));
-  startTimeInput.addEventListener("change", () => {
-    if (!controller.metadata) return;
-    const seconds = parseTimecode(startTimeInput.value);
-    if (seconds !== undefined) {
-      mode.value = "Time";
-      controller.lastMode = "Time";
-      setSelection(Math.round(seconds * controller.metadata.reported_fps), controller.endFrame);
-    }
-  });
-  endTimeInput.addEventListener("change", () => {
-    if (!controller.metadata) return;
-    const seconds = parseTimecode(endTimeInput.value);
-    if (seconds !== undefined) {
-      mode.value = "Time";
-      controller.lastMode = "Time";
-      setSelection(controller.startFrame, Math.round(seconds * controller.metadata.reported_fps));
-    }
-  });
-  firstFrameInput.addEventListener("change", () => {
-    if (!controller.metadata) return;
-    mode.value = "Frames";
-    controller.lastMode = "Frames";
-    setSelection(Number(firstFrameInput.value), controller.endFrame);
-  });
-  lastFrameInput.addEventListener("change", () => {
-    if (!controller.metadata) return;
-    mode.value = "Frames";
-    controller.lastMode = "Frames";
-    setSelection(controller.startFrame, Number(lastFrameInput.value) + 1);
-  });
+  for (const [field, isTime, isEnd] of [
+    [startTimeInput, true, false], [endTimeInput, true, true],
+    [firstFrameInput, false, false], [lastFrameInput, false, true],
+  ]) {
+    const commit = () => {
+      if (!controller.metadata || isTime !== (controller.lastMode === "Time")) return;
+      if (boundaryLinks()[Number(isEnd)]) return updateDom();
+      const { duration, reported_fps, nominal_frame_count } = controller.metadata;
+      const raw = field.value.trim();
+      const value = isTime ? parseTimecode(raw) : /^\d+$/.test(raw) ? Number(raw) : undefined;
+      let frame;
+      if (isEnd && raw === "-1") frame = nominal_frame_count;
+      else if (isTime && value <= duration) {
+        frame = isEnd && value === duration ? nominal_frame_count : Math.round(value * reported_fps);
+      } else if (!isTime && Number.isInteger(value)) frame = value + Number(isEnd);
+      const start = isEnd ? controller.startFrame : frame;
+      const end = isEnd ? frame : controller.endFrame;
+      if (!(start >= 0 && end <= nominal_frame_count && start < end)) {
+        updateDom();
+        status.textContent = "Keep Start before End within the clip. " +
+          (isTime ? "Enter seconds (1.5) or 00:00:01.500." : "Enter a whole frame number, for example 0.");
+        return;
+      }
+      setSelection(start, end);
+    };
+    field.addEventListener("change", commit);
+    field.addEventListener("keydown", event => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      commit();
+    });
+  }
   previous.addEventListener("click", () => step(-1));
   next.addEventListener("click", () => step(1));
   setStart.addEventListener("click", () => setBoundaryFromPlayer("start"));
@@ -629,7 +632,8 @@ export function installVideoCutter(
     composeCallback(widget, () => {
       if (!controller.metadata || mode.value !== selectionMode) return;
       const [start, end] = selectionFromWidgets(selectionMode);
-      setSelection(start, end);
+      const [startLocked, endLocked] = boundaryLinks();
+      setSelection(startLocked ? controller.startFrame : start, endLocked ? controller.endFrame : end);
     });
   }
   const originalConnectionsChange = node.onConnectionsChange;
@@ -686,9 +690,24 @@ export function installVideoCutter(
     return result;
   };
 
+  for (const child of root.children) child.style.flexShrink = "0";
+  const contentHeight = () => {
+    let height = UI.inset * 2;
+    let count = 0;
+    if (root.parentElement?.clientWidth) {
+      for (const child of root.children) {
+        if (child.hidden || child.style.display === "none") continue;
+        height += child.offsetHeight || 0;
+        count++;
+      }
+    }
+    if (!count) return view.expanded ? 600 : 300;
+    height += UI.gap * (count - 1) + 2 * (controller.widget?.margin ?? 10);
+    return Math.ceil(height / 4) * 4;
+  };
   const widget = node.addDOMWidget("lfgg_video_cutter", "lfgg_video_cutter", root, {
     serialize: false,
-    getMinHeight: () => root.scrollHeight || 180,
+    getMinHeight: contentHeight,
     onDraw: () => {
       if (resolveLoadVideoInput(node, getGraph()) !== controller.source) {
         widget.lfggReady = controller.refresh();
@@ -717,11 +736,17 @@ export function installVideoCutter(
     if (node.graph === getGraph() && !isConfiguring()) widget.lfggReady = controller.refresh({ force: false });
   };
   events?.addEventListener("graphChanged", graphChanged);
+  let fittedHeight;
   const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
-    view.fit(true);
+    const height = contentHeight();
+    if (height !== fittedHeight) {
+      fittedHeight = height;
+      view.fit(true);
+    }
     if (controller.thumbnailsPending && view.expanded && !node.flags?.collapsed) captureThumbnails();
   }) : undefined;
   observer?.observe(root);
+  for (const child of root.children) observer?.observe(child);
   const removed = node.onRemoved;
   node.onRemoved = function (...args) {
     events?.removeEventListener("graphChanged", graphChanged);

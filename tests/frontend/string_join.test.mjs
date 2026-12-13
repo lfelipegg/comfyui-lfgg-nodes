@@ -88,7 +88,7 @@ test("extends backend definitions and normalizes text labels and titles", () => 
 
   assert.equal(node.title, STRING_JOIN_NAME);
   assert.deepEqual(node.inputs.map(({ name, label }) => [name, label]), [
-    ["separator", undefined], ["text_1", "Text 1"], ["text_2", "Text 2"],
+    ["separator", undefined], ["text_1", "Text 1"], ["text_2", "Text 2 · available"],
   ]);
 });
 
@@ -131,4 +131,20 @@ test("does not shrink, stops at 32, and restores saved slots without phantoms", 
   const serialized = {};
   restored.onSerialize(serialized);
   assert.deepEqual(serialized.properties.lfgg_string_join, { count: 4 });
+});
+
+test("only a free trailing socket is marked available, including at the limit", () => {
+  const graph = new Graph();
+  const { node } = stringJoinNode(graph);
+  for (let i = 2; i <= 32; i++) {
+    assert.equal(node.inputs[i].label, "Text " + i + " · available");
+    endpoint(graph).connect(0, node, i);
+    assert.equal(node.inputs[i].label, "Text " + i);
+    assert.equal(node.inputs[i].name, "text_" + i);
+  }
+  assert.equal(node.inputs.length, 33);
+  assert.equal(node.inputs[1].label, "Text 1");
+  node.inputs[32].link = null;
+  node.onConnectionsChange(1, 32, false, null, node.inputs[32]);
+  assert.match(node.inputs[32].label, /available/);
 });

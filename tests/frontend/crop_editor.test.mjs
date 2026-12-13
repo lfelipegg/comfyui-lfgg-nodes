@@ -603,7 +603,7 @@ test("observes primitive edits locally without wrapping upstream callbacks", () 
   numeric.callback(3);
   preview.draw(cropContext(), node, 320, 20, 360, false);
   assert.equal(originalCalls, 2);
-  assert.deepEqual(cropValues(node), [0, 0, 100, 50]);
+  assert.deepEqual(cropValues(node), [100, 0, 100, 100]);
 });
 
 test("idempotent graph reload restores persisted state without upstream listeners", () => {
@@ -670,22 +670,24 @@ test("does not watch numeric widgets on computed ratio origins", () => {
 test("applies execution crop data, composes connection rules, and serializes only persisted widgets", () => {
   const { node } = installedCropNode();
   node.widgets[0].callback("portrait.png");
+  node.widgets.find(w => w.name === "ratio_width").value = 4;
+  node.widgets.find(w => w.name === "ratio_height").value = 2;
   node.onExecuted({ crop: [{ ratio_width: 2, ratio_height: 1, x: 20, y: 0, width: 200, height: 100 }] });
-  assert.deepEqual(["ratio_width", "ratio_height", "crop_x", "crop_y", "crop_width", "crop_height"].map((name) => node.widgets.find((widget) => widget.name === name).value), [2, 1, 20, 0, 200, 100]);
+  assert.deepEqual(["ratio_width", "ratio_height", "crop_x", "crop_y", "crop_width", "crop_height"].map((name) => node.widgets.find((widget) => widget.name === name).value), [4, 2, 20, 0, 200, 100]);
   assert.equal(node.executed, 1);
   assert.equal(node.onConnectInput(0, "INT", {}), "previous");
   assert.equal(node.connected, 1);
   assert.equal(node.onConnectInput(2, "INT", {}), false);
   assert.equal(node.connected, 2);
-  const serialized = { widgets_values: ["portrait.png", null, 2, 1, 20, 0, 200, 100, null] };
+  const serialized = { widgets_values: ["portrait.png", null, 4, 2, 20, 0, 200, 100, null] };
   node.onSerialize(serialized);
-  assert.deepEqual(serialized.widgets_values, ["portrait.png", 2, 1, 20, 0, 200, 100]);
+  assert.deepEqual(serialized.widgets_values, ["portrait.png", 4, 2, 20, 0, 200, 100]);
   const trailingSkipped = { widgets_values: [] };
   node.widgets.forEach((widget, index) => {
     if (widget.serialize !== false) trailingSkipped.widgets_values[index] = widget.value;
   });
   node.onSerialize(trailingSkipped);
-  assert.deepEqual(trailingSkipped.widgets_values, ["portrait.png", 2, 1, 20, 0, 200, 100]);
+  assert.deepEqual(trailingSkipped.widgets_values, ["portrait.png", 4, 2, 20, 0, 200, 100]);
 });
 
 test("a narrower widget allocation contains the rendered crop without stale-height whitespace", () => {
@@ -709,11 +711,14 @@ test("a narrower widget allocation contains the rendered crop without stale-heig
 test("drag targets follow the visible crop after resize and disclosure", () => {
   const { node, preview } = installedCropNode();
   const disclosure = node.widgets.find(widget => widget.type === "button");
+  const resetFrame = () => node.onExecuted({
+    crop: [{ ratio_width: 1, ratio_height: 1, x: 100, y: 0, width: 200, height: 200 }],
+  });
   for (const width of [300, 400, 600]) {
     node.size[0] = width;
     for (const expanded of [true, false]) {
       if ((node.properties?.lfgg_editor_expanded === true) !== expanded) disclosure.callback();
-      node.widgets[0].callback("portrait.png");
+      resetFrame();
       const context = cropContext();
       preview.draw(context, node, expanded ? 300 : 0, 20, 0, false);
       const [, , x, y, w, h] = context.calls.find(([name]) => name === "image");
@@ -725,7 +730,7 @@ test("drag targets follow the visible crop after resize and disclosure", () => {
       move.move(point(210, 100));
       assert.equal(cropValues(node)[0], initial[0] + 10);
       for (const [sx, sy] of [[100, 0], [300, 0], [100, 200], [300, 200]]) {
-        node.widgets[0].callback("portrait.png");
+        resetFrame();
         const drag = dragEvent();
         assert.equal(pointerDown(preview, node, drag, point(sx, sy)), true);
         drag.move(point(200, 100));
@@ -808,8 +813,10 @@ test("keeps execution-resolved dynamic ratios editable until the connection chan
   assert.equal(node.widgets.find((widget) => widget.name === "crop_width").disabled, false);
   assert.equal(node.widgets.find((widget) => widget.name === "crop_height").disabled, true);
   node.onConnectionsChange();
-  assert.equal(preview.getState().label, "Run to resolve connected ratio");
-  assert.equal(node.widgets.find((widget) => widget.name === "crop_width").disabled, true);
+  assert.equal(preview.getState().kind, "ready");
+  node.inputs[0].link = 3;
+  node.onConnectionsChange();
+  assert.equal(preview.getState().kind, "dynamic");
 });
 
 test("invalidates execution when one resolved side of a mixed ratio changes", () => {
@@ -900,4 +907,38 @@ test("crop disclosure restores strict Boolean view state without changing execut
   const serialized = { widgets_values: [...values] };
   node.onSerialize(serialized);
   assert.deepEqual(serialized.widgets_values, values);
+});
+
+test("repeated crop execution preserves authored ratios with either or both axes linked", () => {
+  for (const links of [[1, null], [null, 2], [1, 2], [null, null]]) {
+    const node = cropNode();
+    node.widgets[1].value = links[0] ? 7 : 16;
+    node.widgets[2].value = links[1] ? 9 : 12;
+    const local = node.widgets.slice(1, 3);
+    const authored = local.map(w => w.value);
+    links.forEach((link, i) => node.inputs[i].link = link);
+    installCropEditor(node, { createImage: () => loadedImage() });
+    for (let i = 0; i < 2; i++) {
+      node.onExecuted({ crop: [{ ratio_width: 4, ratio_height: 3, x: 68, y: 1, width: 264, height: 198 }] });
+      assert.deepEqual(local.map(w => w.value), authored);
+      assert.deepEqual(cropValues(node), [68, 1, 264, 198]);
+    }
+  }
+});
+
+test("output fan-out and replayed input callbacks preserve the edited frame through reload", () => {
+  const { node } = installedCropNode();
+  for (const [name, value] of [["crop_width", 100], ["crop_x", 24], ["crop_y", 12]]) {
+    const widget = node.widgets.find(w => w.name === name);
+    widget.value = value;
+    widget.callback(value);
+  }
+  node.widgets[0].callback(node.widgets[0].value);
+  assert.deepEqual(cropValues(node), [24, 12, 100, 100]);
+  for (const event of [[2, 0, true], [2, 0, true], [2, 0, false], [2, 0, false], [1, 0, true, null]]) {
+    node.onConnectionsChange(...event);
+    assert.deepEqual(cropValues(node), [24, 12, 100, 100]);
+  }
+  installCropEditor(node);
+  assert.deepEqual(cropValues(node), [24, 12, 100, 100]);
 });

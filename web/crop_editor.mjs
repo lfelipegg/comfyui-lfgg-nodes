@@ -185,7 +185,7 @@ function staticInteger(value) {
     : { kind: "invalid" };
 }
 
-export function resolveStaticInt(node, name, graph) {
+export function resolveStaticInt(node, name, graph, path) {
   const input = node?.inputs?.find((candidate) => candidate.name === name);
   if (!input || input.link == null) {
     const widget = node?.widgets?.find((candidate) => candidate.name === name);
@@ -195,7 +195,9 @@ export function resolveStaticInt(node, name, graph) {
   let linkId = input.link;
   const visited = new Set();
   while (linkId != null) {
-    const origin = nodeById(graph, originId(graphLink(graph, linkId)));
+    const link = graphLink(graph, linkId);
+    path?.push(linkId, originId(link), link?.origin_slot ?? link?.[1]);
+    const origin = nodeById(graph, originId(link));
     if (!origin || visited.has(origin.id)) return { kind: "unresolved" };
     visited.add(origin.id);
     if (origin.type === "PrimitiveNode") {
@@ -416,12 +418,18 @@ export function installCropEditor(
   controller.view = view;
   const height = (width = node.size[0]) => previewHeight(width, controller.source, view.expanded);
   const staticRatioKey = () => {
-    const width = resolveStaticInt(node, "ratio_width", getGraph());
-    const height = resolveStaticInt(node, "ratio_height", getGraph());
-    const part = (resolved) => resolved.kind === "value"
-      ? `value:${resolved.value}`
-      : resolved.kind;
-    return `${part(width)}|${part(height)}`;
+    const part = name => {
+      const path = [];
+      const resolved = resolveStaticInt(node, name, getGraph(), path);
+      return resolved.kind === "value" ? resolved.value : [resolved.kind, ...path];
+    };
+    const width = part("ratio_width");
+    const height = part("ratio_height");
+    if (positiveInteger(width) && positiveInteger(height)) {
+      const divisor = greatestCommonDivisor(width, height);
+      return `${width / divisor}:${height / divisor}`;
+    }
+    return JSON.stringify([width, height]);
   };
   const rememberStaticRatio = () => {
     controller.observedStaticRatio = staticRatioKey();
@@ -496,6 +504,7 @@ export function installCropEditor(
     if (!frame.kind) sync(frame);
   };
   const loadSelectedImage = (restorePersisted) => {
+    controller.selectedImage = image.value;
     const request = ++controller.loadRequest;
     controller.executionRatio = undefined;
     controller.pendingCrop = undefined;
@@ -676,21 +685,19 @@ export function installCropEditor(
   view.restore();
   node[installedCropEditor] = controller;
 
-  composeCallback(image, () => loadSelectedImage(false));
+  composeCallback(image, () => {
+    if (image.value !== controller.selectedImage || controller.imageState.kind === "error") {
+      loadSelectedImage(false);
+    }
+  });
   for (const widget of [ratioWidth, ratioHeight]) {
-    composeCallback(widget, () => {
-      controller.executionRatio = undefined;
-      rememberStaticRatio();
-      reset();
-    });
+    composeCallback(widget, observeStaticRatio);
   }
   for (const widget of [cropX, cropY, cropWidth]) composeCallback(widget, normalize);
   const originalConnectionsChange = node.onConnectionsChange;
   node.onConnectionsChange = function (...args) {
     const result = originalConnectionsChange?.apply(this, args);
-    controller.executionRatio = undefined;
-    rememberStaticRatio();
-    reset();
+    if (args[0] !== 2 && !controller.isConfiguring()) observeStaticRatio();
     return result;
   };
   const originalConnectInput = node.onConnectInput;
@@ -703,8 +710,6 @@ export function installCropEditor(
   const applyExecutionCrop = (crop) => {
     if (!controller.source || !crop || ![crop.ratio_width, crop.ratio_height, crop.x, crop.y, crop.width, crop.height].every(Number.isInteger)) return false;
     if (crop.ratio_width < 1 || crop.ratio_height < 1 || crop.width < 1 || crop.height < 1 || crop.x < 0 || crop.y < 0 || crop.width > controller.source.width || crop.height > controller.source.height || crop.x + crop.width > controller.source.width || crop.y + crop.height > controller.source.height) return false;
-    ratioWidth.value = crop.ratio_width;
-    ratioHeight.value = crop.ratio_height;
     controller.executionRatio = { width: crop.ratio_width, height: crop.ratio_height };
     rememberStaticRatio();
     setEditing(true);

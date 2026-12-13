@@ -243,13 +243,21 @@ content rather than shrinking text or overlapping hit areas.
   stored path through a selectable native prompt. Enabled state uses a neutral
   checkbox, not identity color.
 - Routing labels stay aligned with native sockets. Use native input labels in
-  Nodes 2.0, where node foreground drawing is unavailable, and a non-serializing
-  custom-widget footer for the hint and single identity marker.
+  Nodes 2.0, where node foreground drawing is unavailable. Use a non-serializing
+  **Channel actions** footer with one identity marker. Return keyboard focus to
+  its trigger after dismissal. Keep the canvas hint and context menu as fallback.
   When a routing label changes, reconstruct only its pack-owned native input
   slot to notify the shallow Nodes 2.0 renderer. Preserve its native class,
   links, type, metadata, and pending-channel membership; do not patch prototypes.
 
 ### Rich editors and reports
+
+- Distinguish local estimates, last execution results and upstream control
+  in text. Keep previews out of workflow inputs. Show pixel totals alongside
+  their limit and label excess explicitly.
+- Escape dismisses the innermost editor surface first. When a draft differs
+  from the applied scene, focus **Keep editing** in the discard confirmation.
+  Immediate library saves survive dismissal. Restore focus to the opener.
 
 - Keep editor state synchronized with the same backend inputs users can inspect
   and connect. Connected values are visibly locked rather than silently

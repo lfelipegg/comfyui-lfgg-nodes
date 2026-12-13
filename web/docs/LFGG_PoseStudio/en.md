@@ -195,7 +195,11 @@ copies it automatically.
 | Ctrl/Cmd + Z, add Shift to redo | Undo or redo a draft edit |
 
 The inspector also provides numeric controls. **Apply** updates the workflow
-once. **Cancel** discards the draft. Opening a revision 1 scene upgrades it in
+once. The footer counts pixels across all created cameras. Linked sizes use a
+local estimate until execution. **Cancel** or Escape asks before discarding
+changes. Choose **Keep editing** to return to the draft or **Discard** to
+leave it. Undo back to the applied scene to exit without a prompt.
+Opening a revision 1 scene upgrades it in
 memory with neutral new pivots and unchanged camera framing. Applying saves
 scene and rig revision 2. Keep a copy for older installations. The renderer
 uses saved rotations directly, so loading never solves the pose again.

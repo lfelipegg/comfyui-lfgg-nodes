@@ -1137,7 +1137,6 @@ def development_manifest():
     crop_input = manifest["nodes"]["LFGG_LoadAndCropImage"]["input"]["required"]
     crop_input["image"][1]["options"] = [
         "load_and_crop_image.png",
-        "video_cutter.mp4",
     ]
     manifest["nodes"]["LFGG_VideoCutter"] = {
         "display_name": "LFGG Video Cutter",
@@ -1469,6 +1468,7 @@ def test_packed_comfyui_schema_and_workflow(integration_options, tmp_path):
     _assert_sizing_result(result)
     _assert_dynamic_save_result(result)
     _assert_crop_result(result)
+    assert result["crop_cached"] == [False, True, False, False]
     _assert_video_result(result)
 
 
@@ -1490,4 +1490,5 @@ def test_installed_comfyui_schema_and_workflow(integration_options, tmp_path):
     _assert_sizing_result(result)
     _assert_dynamic_save_result(result)
     _assert_crop_result(result)
+    assert result["crop_cached"] == [False, True, False, False]
     _assert_video_result(result)

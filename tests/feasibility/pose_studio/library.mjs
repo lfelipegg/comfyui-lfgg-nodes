@@ -105,6 +105,7 @@ try {
         await page.keyboard.press("Escape");
       }
       await click("Cancel");
+      await click("Discard");
       assert.equal(JSON.parse(await state()).figures.length, 1);
       id = await page.evaluate(() => {
         app.graph.clear();

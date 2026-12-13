@@ -1,4 +1,4 @@
-import { UI, canvasTheme, drawIdentity, fitText, nativePrompt, resolvedWidth } from "./node_ui.mjs";
+import { UI, canvasTheme, drawIdentity, fitText, initializeRoot, nativePrompt, resolvedWidth } from "./node_ui.mjs";
 import { omitPresentationValues } from "./editor_view.mjs";
 
 export const ROUTING_ORGANIZER_ID = "LFGG_RoutingOrganizer";
@@ -285,7 +285,7 @@ function normalizeSavedSlots(data) {
   if (data?.title === ROUTING_ORGANIZER_ID) data.title = ROUTING_ORGANIZER_NAME;
 }
 
-export function installRoutingOrganizer(node, { LiteGraph, app } = {}) {
+export function installRoutingOrganizer(node, { LiteGraph, app, document = globalThis.document } = {}) {
   if (node[installed]) return node[installed];
   if (!LiteGraph) throw new Error("LFGG Routing Organizer requires LiteGraph");
 
@@ -547,7 +547,7 @@ export function installRoutingOrganizer(node, { LiteGraph, app } = {}) {
   };
 
   const promptRename = (index, canvas, event) => {
-    nativePrompt(node, "Channel label", controls.label(index), event, (value) => {
+    return nativePrompt(node, "Channel label", controls.label(index), event, (value) => {
       node.graph?.beforeChange?.(node);
       controls.rename(index, value);
       node.graph?.afterChange?.(node);
@@ -636,7 +636,80 @@ export function installRoutingOrganizer(node, { LiteGraph, app } = {}) {
     ctx.fillText(fitText(ctx, hint, Math.max(0, width - hintX - UI.inset)), hintX, y + FOOTER_HEIGHT / 2);
     ctx.restore?.();
   };
-  if (typeof node.addCustomWidget === "function") {
+  if (document && node.addDOMWidget) {
+    const root = document.createElement("div");
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.textContent = "Channel actions";
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.style.width = "100%";
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("aria-label", "Channel actions");
+    Object.assign(dialog.style, {
+      margin: "auto", padding: UI.inset + "px", maxWidth: "90vw",
+      background: "var(--lfgg-surface)", color: "var(--lfgg-text)",
+      border: "1px solid var(--lfgg-border)", borderRadius: "6px",
+    });
+    const channel = document.createElement("select");
+    channel.setAttribute("aria-label", "Channel");
+    channel.style.display = "block";
+    channel.style.width = "100%";
+    dialog.append(channel);
+    const action = (label, run) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.style.margin = UI.tightGap + "px";
+      button.onclick = event => {
+        dialog.close();
+        run?.(Number(channel.value), event);
+      };
+      dialog.append(button);
+      return button;
+    };
+    const add = action("Add channel", () => {
+      node.graph?.beforeChange?.(node);
+      controls.add();
+      node.graph?.afterChange?.(node);
+    });
+    const rename = action("Rename channel", (index, event) => {
+      const result = promptRename(index, undefined, event);
+      result?.then?.(() => trigger.focus());
+    });
+    // Comfy's prompt accepts on Enter release. Open it after that release.
+    rename.onkeydown = event => {
+      if (event.key === "Enter") event.preventDefault();
+    };
+    rename.onkeyup = event => {
+      if (event.key === "Enter") rename.click();
+    };
+    const remove = action("Remove channel", index => controls.remove(index));
+    action("Close");
+    dialog.onclose = () => {
+      // A native rename prompt can already own focus when close is delivered.
+      if (!document.activeElement || document.activeElement === document.body) trigger.focus();
+    };
+    trigger.onclick = () => {
+      const selected = Number(channel.value) || 0;
+      channel.replaceChildren(...state().map((entry, index) => {
+        const option = document.createElement("option");
+        option.value = String(index);
+        option.textContent = (index + 1) + " · " + controls.label(index);
+        return option;
+      }));
+      channel.value = String(Math.min(selected, state().length - 1));
+      add.disabled = state().length >= MAX_CHANNELS;
+      remove.disabled = state().length <= 1;
+      dialog.showModal();
+      channel.focus();
+    };
+    root.append(trigger, dialog);
+    initializeRoot(node, root, document, trigger);
+    footer = node.addDOMWidget("lfgg_routing_footer", "lfgg_routing_footer", root, {
+      serialize: false, getMinHeight: () => FOOTER_HEIGHT,
+    });
+    footer.serialize = false;
+  } else if (typeof node.addCustomWidget === "function") {
     footer = node.addCustomWidget({
       name: "lfgg_routing_footer",
       type: "lfgg_routing_footer",

@@ -418,7 +418,7 @@ test("mode changes preserve one selection and connected active boundary is reado
 
   assert.equal(node.widgets[1].value, 1);
   assert.equal(node.widgets[2].value, 2);
-  assert.equal(node.widgets[3].value, 30);
+  assert.equal(node.widgets[3].value, 0);
   assert.equal(node.widgets[4].value, 59);
   const firstBoundary = descendants(domWidget.element).find(
     ({ dataset }) => dataset.role === "boundary" && dataset.boundary === "start",
@@ -685,4 +685,84 @@ test("restores a direct video preview after all graph origins are configured", a
   graph.load.widgets[0].value = "removed.mp4";
   events.dispatchEvent(new Event("graphChanged"));
   assert.equal(requests, 2);
+});
+
+test("editing the opposite boundary and switching mode never writes through any link", async () => {
+  for (const slot of [1, 2, 3, 4]) {
+    const node = graphNode();
+    node.widgets[0].value = slot <= 2 ? "Time" : "Frames";
+    node.inputs[slot].link = 8;
+    const local = node.widgets[slot].value;
+    const info = { duration: 2, reported_fps: 30, nominal_frame_count: 60 };
+    const dom = installVideoCutter(node, {
+      document: documentStub, getGraph: directGraph, fetchMetadata: async () => info,
+    });
+    await dom.lfggReady;
+    node.onExecuted({ video_cutter: [{ ...info, selection_start: 0.5, selection_end: 1.8 }] });
+    const elements = descendants(dom.element);
+    const start = slot % 2 === 1;
+    const other = elements.find(e => e.dataset.boundary === (start ? "end" : "start"));
+    other.value = start ? "45" : "6";
+    other.dispatch("input");
+    assert.equal(node.widgets[slot].value, local);
+    assert.equal(elements.find(e => e.textContent === (start ? "Set Start" : "Set End")).disabled, true);
+    node.widgets[0].value = slot <= 2 ? "Frames" : "Time";
+    node.widgets[0].callback();
+    assert.equal(node.widgets[slot].value, local);
+    node.inputs[slot].link = null;
+    node.onConnectionsChange();
+    assert.equal(node.widgets[slot].value, local);
+  }
+});
+
+test("decimal seconds commit on Enter and invalid edits restore the aligned interval", async () => {
+  const node = graphNode();
+  node.widgets[2].value = -1;
+  const dom = installVideoCutter(node, {
+    document: documentStub, getGraph: directGraph,
+    fetchMetadata: async () => ({ duration: 2, reported_fps: 30, nominal_frame_count: 60 }),
+  });
+  await dom.lfggReady;
+  const role = name => descendants(dom.element).find(e => e.dataset.role === name);
+  const end = role("end-timecode");
+  end.value = "1.501";
+  end.dispatch("keydown", { key: "Enter" });
+  assert.equal(node.widgets[2].value, 1.5);
+  assert.equal(end.value, "00:00:01.500");
+  assert.match(role("selection-summary").textContent, /00:00:01.500/);
+  for (const bad of ["", "1e1", "0.2", "2.01", "no"]) {
+    end.value = bad;
+    end.dispatch("change");
+    assert.equal(end.value, "00:00:01.500");
+    assert.match(role("status").textContent, /1.5/);
+  }
+  end.value = "-1";
+  end.dispatch("change");
+  assert.equal(node.widgets[2].value, -1);
+  node.widgets[0].value = "Frames";
+  node.widgets[0].callback();
+  role("first-frame").value = "";
+  role("first-frame").dispatch("change");
+  assert.equal(role("first-frame").value, "30");
+});
+
+test("video minimum follows child bounds through repeated toggles, ignoring stretched root", async () => {
+  const node = graphNode();
+  const dom = installVideoCutter(node, { document: documentStub, getGraph: () => undefined });
+  const root = dom.element;
+  root.parentElement = { clientWidth: 360 };
+  root.scrollHeight = 1300;
+  root.children[0].offsetHeight = 35;
+  const elements = descendants(root);
+  elements.find(e => e.dataset.role === "timeline").offsetHeight = 201;
+  const min = dom.options.getMinHeight;
+  const original = min();
+  assert.ok(original < 150 && original % 4 === 0);
+  for (let i = 0; i < 3; i++) {
+    const button = elements.find(e => e.dataset.role === "editor-disclosure");
+    button.dispatch("click");
+    assert.ok(min() >= original + 200);
+    button.dispatch("click");
+    assert.equal(min(), original);
+  }
 });

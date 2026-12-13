@@ -151,7 +151,7 @@ function pointerPosition(pointer, node, canvas, originY = 0) {
 
 function searchableCombo(widget, choices) {
   widget.onPointerDown = function (pointer, node, canvas) {
-    if (!primaryPointer(pointer)) return false;
+    if (widget.disabled || !primaryPointer(pointer)) return false;
     const { x } = pointerPosition(pointer, node, canvas);
     const widgetCanvas =
       pointer?.element && canvas?.canvas && pointer.element !== canvas.canvas;
@@ -426,7 +426,11 @@ function plainRow(value) {
   };
 }
 
-export function installPowerLoraLoader(node, { restore = false } = {}) {
+export function installPowerLoraLoader(node, {
+  restore = false,
+  isConfiguring = () => false,
+  confirmMerge = message => globalThis.confirm?.(message) ?? true,
+} = {}) {
   if (node?.comfyClass !== NODE_ID) return undefined;
   if (node[installed]) {
     if (restore) node[installed].restore();
@@ -445,8 +449,9 @@ export function installPowerLoraLoader(node, { restore = false } = {}) {
   node.properties[SEPARATE_STRENGTHS] = Boolean(separateStrengths);
   delete node.properties.lfgg_link_strengths;
 
-  const allLoras = loraNames(optionValues(addWidget));
-  const availableFolders = folderChoices(allLoras);
+  let allLoras = loraNames(optionValues(addWidget));
+  let availableFolders = folderChoices(allLoras);
+  let visibleOptions;
   const previousFolderLabel = folder.options?.getOptionLabel;
   folder.options ??= {};
   addWidget.options ??= {};
@@ -455,10 +460,15 @@ export function installPowerLoraLoader(node, { restore = false } = {}) {
   }
 
   const catalogByBasename = new Map();
-  for (const name of allLoras) {
-    const key = basename(name);
-    if (!catalogByBasename.has(key)) catalogByBasename.set(key, new Set());
-    catalogByBasename.get(key).add(name);
+  function updateCatalog() {
+    allLoras = loraNames(optionValues(addWidget));
+    availableFolders = folderChoices(allLoras);
+    catalogByBasename.clear();
+    for (const name of allLoras) {
+      const key = basename(name);
+      if (!catalogByBasename.has(key)) catalogByBasename.set(key, new Set());
+      catalogByBasename.get(key).add(name);
+    }
   }
   const rows = [];
   const rowWidgets = [];
@@ -525,7 +535,12 @@ export function installPowerLoraLoader(node, { restore = false } = {}) {
     dirty();
   };
   const choices = () => chooserChoices(allLoras, folder.value);
+  folder.serializeValue = () => availableFolders.includes(folder.value)
+    ? folder.value : availableFolders[1] ?? ALL_LORAS;
+  addWidget.serializeValue = () => allLoras.includes(addWidget.value)
+    ? addWidget.value : allLoras[0] ?? NO_LORAS;
   const refresh = () => {
+    if (optionValues(addWidget) !== visibleOptions) updateCatalog();
     const missing =
       folder.value !== ALL_LORAS && !availableFolders.includes(folder.value);
     folder.options.values = missing
@@ -537,10 +552,12 @@ export function installPowerLoraLoader(node, { restore = false } = {}) {
         : previousFolderLabel?.(value) ?? value;
     const filtered = missing ? [] : choices();
     addWidget.options.values = filtered.map(({ value }) => value);
+    visibleOptions = optionValues(addWidget);
+    addWidget.disabled = footerWidget.disabled = !filtered.length;
     addWidget.options.getOptionLabel = (value) =>
       filtered.find((choice) => choice.value === value)?.label ?? value;
     if (!addWidget.options.values.includes(addWidget.value)) {
-      addWidget.value = addWidget.options.values[0];
+      addWidget.value = addWidget.options.values[0] ?? NO_LORAS;
     }
     rebuildDisplayIndex();
     resize(node);
@@ -765,13 +782,13 @@ export function installPowerLoraLoader(node, { restore = false } = {}) {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(
-        "Add LoRA",
+        concrete.disabled ? "No LoRAs available" : "Add LoRA",
         concrete.layoutWidth / 2,
         y + UI.controlHeight / 2,
       );
     },
     onPointerDown(pointer, pointerNode, canvas) {
-      if (!primaryPointer(pointer)) return false;
+      if (footerWidget.disabled || !primaryPointer(pointer)) return false;
       const concrete = footerWidget ?? footerDefinition;
       const { x, y } = pointerPosition(
         pointer,
@@ -991,6 +1008,15 @@ export function installPowerLoraLoader(node, { restore = false } = {}) {
     const result = originalPropertyChanged?.apply(this, arguments);
     if (result === false) return false;
     if (name === SEPARATE_STRENGTHS) {
+      if (!value && !isConfiguring()) {
+        const count = rows.filter(row => row.strengthClip !== row.strengthModel).length;
+        if (count && !confirmMerge(
+          `Replace CLIP strength with model strength in ${count} ${count === 1 ? "row" : "rows"}?`,
+        )) {
+          node.properties[SEPARATE_STRENGTHS] = true;
+          return false;
+        }
+      }
       node.properties[SEPARATE_STRENGTHS] = Boolean(value);
       if (!value) {
         for (const row of rows) row.strengthClip = row.strengthModel;

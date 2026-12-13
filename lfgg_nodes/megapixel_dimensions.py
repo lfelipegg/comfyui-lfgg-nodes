@@ -1,4 +1,8 @@
-from .dimensions_by_aspect_ratio import DimensionsByAspectRatio, _max_resolution
+from .dimensions_by_aspect_ratio import (
+    DimensionsByAspectRatio,
+    SizeFeedback,
+    _max_resolution,
+)
 from .image_dimensions import _divisible_by_input, _image_dimensions
 from .sizing import (
     ASPECT_RATIOS,
@@ -73,7 +77,7 @@ class DimensionsByRatioAndMegapixels(DimensionsByAspectRatio):
         )
 
 
-class ImageDimensionsByMegapixels:
+class ImageDimensionsByMegapixels(SizeFeedback):
     DESCRIPTION = (
         "Calculates aligned width and height from an image's ratio under a hard "
         "megapixel budget. Dimensions may exceed the source size; no image is "
@@ -105,7 +109,6 @@ class ImageDimensionsByMegapixels:
         "Aligned target width in pixels; may exceed source width.",
         "Aligned target height in pixels; may exceed source height.",
     )
-    FUNCTION = "calculate"
     CATEGORY = "LFGG/sizing"
 
     def calculate(self, image, megapixels, divisible_by):

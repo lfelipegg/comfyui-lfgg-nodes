@@ -237,3 +237,28 @@ test("does not apply branch typing to a converted selector input", async () => {
   await flush();
   assert.ok(endpoint(graph, "BOOLEAN").connect(0, node, 0));
 });
+
+test("selection cue follows local selectors and actual links without growing on replay", () => {
+  for (const kind of ["boolean", "index"]) {
+    const graph = new Graph();
+    const node = graph.add(new Node());
+    const selector = { name: kind === "boolean" ? "condition" : "index", value: kind === "boolean" ? false : 0 };
+    node.widgets = [selector];
+    node.addInput(selector.name, kind === "boolean" ? "BOOLEAN" : "INT");
+    node.addOutput("value", "*");
+    node.addCustomWidget = widget => { node.widgets.push(widget); return widget; };
+    installSwitch(node, kind, { LiteGraph: liteGraph });
+    const cue = node.widgets[1];
+    assert.equal(cue.serialize, false);
+    assert.match(cue.label, /missing/i);
+    endpoint(graph, "STRING").connect(0, node, 1);
+    assert.equal(cue.label, kind === "boolean" ? "▶ false" : "▶ 0");
+    selector.value = kind === "boolean" ? true : 1;
+    selector.callback();
+    assert.match(cue.label, /missing/i);
+    node.inputs[0].link = 0;
+    node.onConnectionsChange(1, 0, true, null, node.inputs[0]);
+    assert.match(cue.label, /upstream/);
+    assert.equal(node.inputs.length, 3);
+  }
+});

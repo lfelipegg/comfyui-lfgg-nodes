@@ -150,3 +150,49 @@ test("ignores other backend node classes", () => {
   );
   assert.equal(node.widgets.length, 1);
 });
+
+test("copy uses the displayed report and stale state follows changed inputs, not position", async () => {
+  const node = graphNode();
+  const source = { widgets: [{ name: "value", value: 7 }], pos: [1, 2] };
+  node.id = 8;
+  node.inputs = [{ name: "value", link: 1 }];
+  node.graph = { links: { 1: { origin_id: 3, origin_slot: 0 } }, getNodeById: () => source };
+  const events = new EventTarget();
+  const copied = [];
+  const widget = installValueInspector(node, {
+    document: documentStub, events, copyText: async text => copied.push(text),
+  });
+  const copy = byRole(widget, "copy-report");
+  assert.ok(copy.disabled);
+  node.onExecuted({ report: ["api_key: <redacted>"] });
+  await copy.onclick();
+  assert.deepEqual(copied, ["api_key: <redacted>"]);
+  const status = byRole(widget, "status");
+  source.pos[0] = 10;
+  events.dispatchEvent(new Event("graphChanged"));
+  assert.equal(status.dataset.state, "current");
+  source.widgets[0].value = 8;
+  events.dispatchEvent(new Event("graphChanged"));
+  assert.equal(status.dataset.state, "stale");
+  node.onExecuted({ report: ["new"] });
+  node.onExecutionStart();
+  events.dispatchEvent(new CustomEvent("execution_cached", { detail: { nodes: ["8"] } }));
+  assert.equal(status.dataset.state, "current");
+  node.inputs[0].link = null;
+  node.onConnectionsChange(1, 0, false);
+  assert.equal(status.dataset.state, "stale");
+  node.onExecuted({ report: [""] });
+  assert.ok(copy.disabled);
+  node.onRemoved();
+});
+
+test("clipboard denial leaves manual selection and report status available", async () => {
+  const node = graphNode();
+  const widget = installValueInspector(node, {
+    document: documentStub, copyText: async () => { throw Error(); },
+  });
+  node.onExecuted({ report: ["hello"] });
+  await byRole(widget, "copy-report").onclick();
+  assert.match(byRole(widget, "status").textContent, /select/i);
+  assert.equal(byRole(widget, "report").textContent, "hello");
+});

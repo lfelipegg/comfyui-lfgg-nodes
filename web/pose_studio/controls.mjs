@@ -35,7 +35,7 @@ export function element(tag, text) {
       if (actions) {
         actions.open = false;
         actions.firstElementChild.focus();
-      } else e.close();
+      } else if (e.dispatchEvent(new Event("cancel", { cancelable: true }))) e.close();
     };
     window.addEventListener("keydown", dismiss, true);
     e.addEventListener("close", () => window.removeEventListener("keydown", dismiss, true), {

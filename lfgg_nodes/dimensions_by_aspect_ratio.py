@@ -7,7 +7,17 @@ def _max_resolution():
     return MAX_RESOLUTION
 
 
-class DimensionsByAspectRatio:
+class SizeFeedback:
+    """V1 execution adapter. Direct calculations keep their tuple contract."""
+
+    FUNCTION = "execute"
+
+    def execute(self, **inputs):
+        result = self.calculate(**inputs)
+        return {"ui": {"lfgg_size": [list(result)]}, "result": result}
+
+
+class DimensionsByAspectRatio(SizeFeedback):
     DESCRIPTION = (
         "Calculates aligned width and height for a preset or custom aspect ratio "
         "without exceeding the selected long-side limit."
@@ -83,7 +93,6 @@ class DimensionsByAspectRatio:
         "Aligned output width in pixels.",
         "Aligned output height in pixels.",
     )
-    FUNCTION = "calculate"
     CATEGORY = "LFGG/sizing"
 
     def calculate(

@@ -66,59 +66,38 @@ def _replace_literal(text, search, replacement, case_sensitive):
     )
 
 
-def _replacement_bound(match, replacement):
+# Python validates the template first. Match octal before two-digit group
+# references and consume escaped backslashes so they cannot start a reference.
+_ESCAPE = re.compile(
+    r"\\(?:g<([^>]+)>|([0-7]{3}|0[0-7]{0,2})|([1-9][0-9]?)|(.))", re.DOTALL
+)
+
+
+def _replacement_bound(match, replacement, remaining=OUTPUT_LIMIT):
     bound = len(replacement.encode("utf-8"))
-    index = 0
-    while index < len(replacement):
-        if replacement[index] != "\\" or index + 1 == len(replacement):
-            index += 1
-            continue
-        token = replacement[index + 1]
-        if token == "\\":
-            index += 2
-            continue
-        reference_start = index
-        if (
-            token == "g"
-            and index + 2 < len(replacement)
-            and replacement[index + 2] == "<"
-        ):
-            end = replacement.find(">", index + 3)
-            if end == -1:
-                break
-            group = replacement[index + 3 : end]
-            index = end + 1
-        elif token in "123456789":
-            if (
-                index + 3 < len(replacement)
-                and all(
-                    digit in "01234567"
-                    for digit in replacement[index + 1 : index + 4]
-                )
-            ):
-                # Three-digit numeric escapes are octal, not capture references.
-                index += 4
-                continue
-            end = index + 2
-            if end < len(replacement) and replacement[end].isdigit():
-                end += 1
-            group = replacement[index + 1 : end]
-            index = end
+    captures = {}
+    for token in _ESCAPE.finditer(replacement):
+        name, octal, number, literal = token.groups()
+        if name or number:
+            group = name or number
+            key = int(group) if group.isdecimal() else group
+            captures[key] = captures.get(key, 0) + 1
+        elif octal:
+            bound += len(chr(int(octal, 8)).encode("utf-8"))
+        elif literal in "abfnrtv\\":
+            bound += 1
         else:
-            index += 2
-            continue
-        try:
-            value = match.group(int(group) if group.isdecimal() else group) or ""
-        except IndexError:
-            continue
-        bound += len(value.encode("utf-8")) - len(
-            replacement[reference_start:index].encode("utf-8")
-        )
+            continue  # Unknown punctuation escapes retain both characters.
+        bound -= len(token[0].encode("utf-8"))
+    for key, count in captures.items():
+        bound += count * len((match.group(key) or "").encode("utf-8"))
+        if bound > remaining:
+            break
     return bound
 
 
 def _expand_regex_replacement(match, replacement, remaining):
-    if _replacement_bound(match, replacement) > remaining:
+    if _replacement_bound(match, replacement, remaining) > remaining:
         raise StringReplaceError(f"replaced text exceeds the {OUTPUT_LIMIT} byte limit")
     return match.expand(replacement)
 
@@ -132,7 +111,7 @@ def _replace_regex(text, search, replacement, case_sensitive):
         raise StringReplaceError(f"invalid regex search: {message}") from None
     try:
         pattern.sub(replacement, "")
-    except re.error as error:
+    except (re.error, IndexError) as error:
         raise StringReplaceError(f"invalid regex replacement: {error}") from None
     return _build_output(
         pattern.finditer(text),

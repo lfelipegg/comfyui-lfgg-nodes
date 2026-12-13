@@ -232,3 +232,25 @@ def test_allows_capture_expansion_that_fits_the_output_limit(monkeypatch):
 def test_wraps_extreme_regex_compiler_errors(search):
     with pytest.raises(MODULE.StringReplaceError, match="invalid regex search"):
         MODULE.StringReplaceRegex().replace("x", search, "")
+
+
+@pytest.mark.parametrize("text", ["a", "x"])
+def test_missing_named_replacement_is_actionable(text):
+    with pytest.raises(
+        MODULE.StringReplaceError, match="invalid regex replacement.*missing"
+    ):
+        MODULE.StringReplaceRegex().replace(text, "(a)", r"\g<missing>")
+
+
+@pytest.mark.parametrize(
+    "replacement", [r"\n", r"\\", r"\141", r"\077", r"\377", "é", r"\1\1"]
+)
+def test_exact_expanded_byte_limit(replacement):
+    import re
+
+    expected = re.sub("(b)", replacement, "b")
+    prefix = "a" * (1_048_576 - len(expected.encode()))
+    replace = MODULE.StringReplaceRegex().replace
+    assert replace(prefix + "b", "(b)", replacement) == (prefix + expected,)
+    with pytest.raises(MODULE.StringReplaceError, match="replaced text exceeds"):
+        replace(prefix + "b", "(b)", replacement + "x")

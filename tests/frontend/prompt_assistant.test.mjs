@@ -387,3 +387,60 @@ test("ignores other node classes and missing fetchers", () => {
   node.comfyClass = PROMPT_ASSISTANT_ID;
   assert.equal(installPromptAssistant(node, { document: documentStub }), undefined);
 });
+
+test("skills and references keep focus and list scroll through selection", async () => {
+  const { node, options } = graphNode();
+  const document = { createElement(tag) {
+    const el = new Element(tag);
+    el.focus = () => document.activeElement = el;
+    el.contains = item => descendants(el).includes(item);
+    el.querySelectorAll = () => descendants(el).filter(e => ["BUTTON", "INPUT"].includes(e.tagName));
+    return el;
+  } };
+  const widget = installPromptAssistant(node, { ...options, document });
+  await widget.lfggReady;
+  byRole(widget.element, "disclosure").dispatch("click");
+  const list = byRole(widget.element, "skill-list");
+  list.scrollTop = 80;
+  for (const [role, id] of [["skill-toggle", "scenario-maker-sdxl"], ["files-toggle", "scenario-maker-sdxl"],
+    ["file-toggle", "scenario-maker-sdxl/references/routing.md"], ["skill-toggle", "scenario-maker-wan"]]) {
+    const control = byRole(list, role, id);
+    control.focus();
+    control.checked = true;
+    control.dispatch(role === "files-toggle" ? "click" : "change");
+    assert.equal(document.activeElement, byRole(list, role, id));
+    assert.equal(list.scrollTop, 80);
+  }
+});
+
+test("memory hint scopes router unloads without requesting server state", async () => {
+  let calls = 0;
+  const { node, options } = graphNode({ fetchModels: async () => {
+    calls++;
+    return { mode: "single", models: [] };
+  } });
+  const widget = installPromptAssistant(node, options);
+  await widget.lfggReady;
+  const hint = () => byRole(widget.element, "memory-policy").textContent;
+  const select = (name, value) => {
+    const w = node.widgets.find(w => w.name === name);
+    w.value = value;
+    w.callback(value);
+  };
+  assert.match(hint(), /every loaded router model/);
+  select("model", "a");
+  assert.match(hint(), /only the selected model/);
+  for (const model of ["a", "server default"]) {
+    select("model", model);
+    select("vram_policy", "off");
+    assert.match(hint(), /No model/);
+    select("vram_policy", "keep_llm_loaded");
+    assert.match(hint(), /stays loaded/);
+  }
+  assert.equal(calls, 0);
+  select("vram_policy", "share");
+  byRole(widget.element, "refresh-models").dispatch("click");
+  await widget.lfggModelsReady;
+  assert.match(hint(), /single-model/i);
+  assert.equal(calls, 1);
+});

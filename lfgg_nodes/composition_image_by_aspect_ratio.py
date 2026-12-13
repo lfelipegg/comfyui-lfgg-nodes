@@ -82,8 +82,14 @@ class CompositionImageByAspectRatio:
         "Aligned output width in pixels.",
         "Aligned output height in pixels.",
     )
-    FUNCTION = "generate"
+    FUNCTION = "execute"
     CATEGORY = "LFGG/image"
+
+    def execute(self, **inputs):
+        result = self.generate(**inputs)
+        image, width, height = result
+        size = [width, height, image.shape[0]]
+        return {"ui": {"lfgg_size": [size]}, "result": result}
 
     def generate(
         self,

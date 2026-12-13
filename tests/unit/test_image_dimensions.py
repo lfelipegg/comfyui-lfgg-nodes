@@ -287,3 +287,29 @@ def test_image_nodes_only_inspect_cuda_tensor_shape():
     ) == (320, 240)
     assert image.data_ptr() == storage
     assert image.device.type == "cuda"
+
+
+@pytest.mark.parametrize("channels", [1, 3, 4])
+@pytest.mark.parametrize("method", ["lanczos", "bilinear"])
+@pytest.mark.parametrize(
+    "device", ["cpu"] + (["cuda"] if torch.cuda.is_available() else [])
+)
+def test_bfloat_resize_preserves_device_and_precision(
+    monkeypatch, channels, method, device
+):
+    def resample(batch, width, height, algorithm, crop):
+        if algorithm == "lanczos":
+            batch.cpu().numpy()
+        else:
+            assert batch.dtype == torch.bfloat16
+        return batch[:, :, ::2, ::2]
+
+    monkeypatch.setitem(
+        sys.modules, "comfy.utils", types.SimpleNamespace(common_upscale=resample)
+    )
+    source = torch.rand(2, 32, 64, channels, device=device).bfloat16()
+    result, w, h = resize_node().resize(source, 32, 8, method)
+    assert result.shape == (2, 16, 32, channels) and (w, h) == (32, 16)
+    assert result.dtype == source.dtype and result.device == source.device
+    assert torch.equal(result, source[:, ::2, ::2, :])
+    assert resize_node().resize(source, 64, 8, method)[0] is source

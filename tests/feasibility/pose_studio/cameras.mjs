@@ -144,6 +144,7 @@ try {
       await page.getByText("Editing Other sho · Draft", { exact: true }).waitFor();
       await click("Undo");
       await click("Cancel");
+      await click("Discard");
       assert.equal((await state()).cameras.length, 1);
       await click("Edit scene");
       await overlay.press("f");
@@ -328,6 +329,7 @@ try {
       await field("Preset name").fill("Portrait");
       await click("Save to My cameras");
       await click("Cancel");
+      await click("Discard");
       assert.deepEqual((await state()).cameras[1].position, original.cameras[0].position);
       await click("Edit camera");
       await click("My cameras");
@@ -467,6 +469,7 @@ try {
       await page.getByText(/Camera 2 misses every figure/).waitFor();
       await click("Frame all");
       await click("Cancel");
+      await click("Discard");
       await page.evaluate((id) => {
         const n = app.graph.getNodeById(id),
           num = LiteGraph.createNode("PrimitiveInt");

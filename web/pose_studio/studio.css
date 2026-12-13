@@ -513,6 +513,11 @@
   color: var(--lfgg-text);
   font-size: 13px;
 }
+.lfgg-editor > footer output {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
 .lfgg-editor > footer button:last-child {
   font-weight: 600;
   min-width: 84px;

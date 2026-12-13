@@ -185,10 +185,10 @@ async function installExpanded(options = {}) {
 test("pure helpers build keys, view URLs, list queries, kinds, and sizes", () => {
   assert.equal(itemKey(VIDEO), "runs/wan22/c.mp4");
   assert.equal(itemKey(AUDIO), "a.wav");
-  assert.equal(buildOutputViewUrl(VIDEO), "/view?filename=c.mp4&subfolder=runs%2Fwan22&type=output");
+  assert.equal(buildOutputViewUrl(VIDEO), "/view?filename=c.mp4&subfolder=runs%2Fwan22&type=output&v=3-4193304-video-mp4");
   assert.equal(
     buildOutputViewUrl(PNG, { preview: "webp;60" }),
-    "/view?filename=b.png&subfolder=runs%2Fwan22&type=output&preview=webp%3B60",
+    "/view?filename=b.png&subfolder=runs%2Fwan22&type=output&v=2-2048-image-png&preview=webp%3B60",
   );
   assert.equal(
     buildListQuery({ path: "runs/wan22", include_subfolders: false, media_filter: "mp4", name_filter: "Wan", sort: "name Z to A", limit: 7 }),
@@ -235,7 +235,7 @@ test("installs a non-serialized compact gallery on a new node and lists once wit
   assert.equal(byRole(domWidget.element, "tile").every((item) => tileMedia(item)?.src === undefined), true);
   const preview = previewMedia(domWidget);
   assert.equal(preview.tagName, "VIDEO");
-  assert.equal(preview.src, "/view?filename=c.mp4&subfolder=runs%2Fwan22&type=output");
+  assert.equal(preview.src, "/view?filename=c.mp4&subfolder=runs%2Fwan22&type=output&v=3-4193304-video-mp4");
   assert.equal(preview.controls, true);
   assert.equal(preview.loop, true);
   assert.equal(preview.muted, true);
@@ -445,7 +445,7 @@ test("announces empty, truncated, not-found, and error states while preserving t
   await domWidget.lfggReady;
   assert.equal(status(domWidget).textContent, "LFGG Output Gallery: folder not found under output: runs/x");
   assert.equal(byRole(domWidget.element, "tile").length, 3);
-  assert.equal(previewMedia(domWidget).src, "/view?filename=c.mp4&subfolder=runs%2Fwan22&type=output");
+  assert.equal(previewMedia(domWidget).src, "/view?filename=c.mp4&subfolder=runs%2Fwan22&type=output&v=3-4193304-video-mp4");
 
   byRole(domWidget.element, "refresh")[0].dispatch("click");
   timers.flush();
@@ -497,8 +497,8 @@ test("loads tile media only when expanded, not collapsed, and pauses tiles on co
   assert.equal(videoTile().src, undefined);
   node.flags.collapsed = false;
   domWidget.options.onDraw();
-  assert.equal(videoTile().src, "/view?filename=c.mp4&subfolder=runs%2Fwan22&type=output");
-  assert.equal(imageTile().src, "/view?filename=b.png&subfolder=runs%2Fwan22&type=output&preview=webp%3B60");
+  assert.equal(videoTile().src, "/view?filename=c.mp4&subfolder=runs%2Fwan22&type=output&v=3-4193304-video-mp4");
+  assert.equal(imageTile().src, "/view?filename=b.png&subfolder=runs%2Fwan22&type=output&v=2-2048-image-png&preview=webp%3B60");
 
   const play = byRole(tile(domWidget, "runs/wan22/c.mp4"), "play")[0];
   play.dispatch("click");
@@ -531,7 +531,7 @@ test("defers off-canvas tiles through the observer, pauses when the root leaves 
   assert.equal(tileMedia(videoTile).src, undefined);
 
   callback([{ target: videoTile, isIntersecting: true }, { target: imageTile, isIntersecting: false }]);
-  assert.equal(tileMedia(videoTile).src, "/view?filename=c.mp4&subfolder=runs%2Fwan22&type=output");
+  assert.equal(tileMedia(videoTile).src, "/view?filename=c.mp4&subfolder=runs%2Fwan22&type=output&v=3-4193304-video-mp4");
   assert.equal(tileMedia(imageTile).src, undefined);
 
   byRole(videoTile, "play")[0].dispatch("click");
@@ -585,7 +585,7 @@ test("offers open, copy path, and PNG-only load workflow actions on tiles and th
   assert.equal(byRole(videoTile, "actions")[0].children[0].attributes["aria-label"], "Actions for c.mp4");
 
   byRole(pngTile, "open")[0].dispatch("click");
-  assert.deepEqual(opened, ["http://host/api/view?filename=b.png&subfolder=runs%2Fwan22&type=output"]);
+  assert.deepEqual(opened, ["http://host/api/view?filename=b.png&subfolder=runs%2Fwan22&type=output&v=2-2048-image-png"]);
   byRole(pngTile, "copy-path")[0].dispatch("click");
   await Promise.resolve();
   assert.deepEqual(copied, ["runs/wan22/b.png"]);
@@ -595,7 +595,7 @@ test("offers open, copy path, and PNG-only load workflow actions on tiles and th
   await Promise.resolve();
   await Promise.resolve();
   await Promise.resolve();
-  assert.deepEqual(blobs, ["/view?filename=b.png&subfolder=runs%2Fwan22&type=output"]);
+  assert.deepEqual(blobs, ["/view?filename=b.png&subfolder=runs%2Fwan22&type=output&v=2-2048-image-png"]);
   assert.equal(loaded.length, 1);
   assert.equal(loaded[0].name, "b.png");
   assert.equal(loaded[0].type, "image/png");
@@ -664,4 +664,20 @@ test("falls back to a constant minimum height before the widget has a measurable
   await domWidget.lfggReady;
   domWidget.element.scrollHeight = 900;
   assert.equal(domWidget.options.getMinHeight(), 320);
+});
+
+test("overwriting a selected image refreshes the caption and URL even for timestamp only", async () => {
+  const changed = { ...PNG, size: 432 };
+  const { domWidget, timers } = install(graphNode(), {
+    results: [listing([PNG]), listing([changed]), listing([{ ...changed, mtime: 99 }])],
+  });
+  await domWidget.lfggReady;
+  for (let i = 0; i < 2; i++) {
+    const url = previewMedia(domWidget).src;
+    byRole(domWidget.element, "refresh")[0].dispatch("click");
+    timers.flush();
+    await domWidget.lfggReady;
+    assert.notEqual(previewMedia(domWidget).src, url);
+    assert.match(byRole(domWidget.element, "caption")[0].textContent, /432 B/);
+  }
 });

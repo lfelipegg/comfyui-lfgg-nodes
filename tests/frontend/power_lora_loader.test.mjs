@@ -980,3 +980,47 @@ test("ignores unrelated node classes", () => {
     undefined,
   );
 });
+
+test("empty and removed folders keep valid prompt combos separate from workflow labels", () => {
+  for (const catalog of [["<no LoRAs found>"], LORAS]) {
+    const node = fakeNode({ loras: catalog, folder: "gone" });
+    const { folder, addWidget, footerWidget, rows } = installPowerLoraLoader(node);
+    assert.equal(folder.value, "gone");
+    assert.equal(addWidget.disabled, true);
+    assert.equal(footerWidget.disabled, true);
+    assert.ok(folderChoices(catalog).includes(folder.serializeValue()));
+    assert.equal(addWidget.serializeValue(), catalog[0]);
+    const workflow = { widgets_values: [folder.value, addWidget.value] };
+    node.onSerialize(workflow);
+    assert.equal(workflow.widgets_values[0], "gone");
+    assert.deepEqual(rows, []);
+    addWidget.options.values = ["gone/back.safetensors"];
+    installPowerLoraLoader(node);
+    assert.equal(folder.serializeValue(), "gone");
+    assert.equal(addWidget.disabled, false);
+    assert.equal(addWidget.serializeValue(), "gone/back.safetensors");
+  }
+});
+
+test("combining mixed strengths counts disabled rows and supports cancel, confirm and restore", () => {
+  const node = fakeNode();
+  const prompts = [];
+  const controls = installPowerLoraLoader(node, { confirmMerge: message => prompts.push(message) > 1 });
+  node.onPropertyChanged(SEPARATE_STRENGTHS, true);
+  for (const name of LORAS.slice(0, 2)) controls.add(name);
+  controls.setStrength(0, "clip", 0.25);
+  controls.setStrength(1, "clip", 0.75);
+  controls.setEnabled(1, false);
+  const saved = {};
+  node.onSerialize(saved);
+  assert.equal(node.onPropertyChanged(SEPARATE_STRENGTHS, false), false);
+  assert.match(prompts[0], /2 rows/);
+  assert.ok(controls.separateStrengths);
+  assert.deepEqual(controls.rows.map(r => r.strengthClip), [0.25, 0.75]);
+  node.onPropertyChanged(SEPARATE_STRENGTHS, false);
+  assert.deepEqual(controls.rows.map(r => r.strengthClip), [1, 1]);
+  node.properties = saved.properties;
+  installPowerLoraLoader(node, { restore: true });
+  assert.deepEqual(controls.rows.map(r => r.strengthClip), [0.25, 0.75]);
+  assert.equal(prompts.length, 2);
+});

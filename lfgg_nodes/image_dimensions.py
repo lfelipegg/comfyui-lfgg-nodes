@@ -1,4 +1,4 @@
-from .dimensions_by_aspect_ratio import _max_resolution
+from .dimensions_by_aspect_ratio import SizeFeedback, _max_resolution
 from .sizing import _bounded_int, fit_source_dimensions
 
 UPSCALE_METHODS = ("lanczos", "nearest-exact", "bilinear", "area", "bicubic")
@@ -49,7 +49,7 @@ def _validate_resize_image(image):
     return width, height
 
 
-class ImageDimensionsByLongSide:
+class ImageDimensionsByLongSide(SizeFeedback):
     DESCRIPTION = (
         "Calculates aligned dimensions from an image without upscaling or "
         "exceeding the selected long-side limit."
@@ -90,7 +90,6 @@ class ImageDimensionsByLongSide:
         "Aligned target width in pixels.",
         "Aligned target height in pixels.",
     )
-    FUNCTION = "calculate"
     CATEGORY = "LFGG/sizing"
 
     def calculate(self, image, long_side, divisible_by):
@@ -152,8 +151,11 @@ class ResizeImageByLongSide(ImageDimensionsByLongSide):
         "Aligned output width in pixels.",
         "Aligned output height in pixels.",
     )
-    FUNCTION = "resize"
     CATEGORY = "LFGG/image"
+
+    def execute(self, **inputs):
+        result = self.resize(**inputs)
+        return {"ui": {"lfgg_size": [list(result[1:])]}, "result": result}
 
     def resize(self, image, long_side, divisible_by, upscale_method):
         if upscale_method not in UPSCALE_METHODS:
@@ -165,21 +167,25 @@ class ResizeImageByLongSide(ImageDimensionsByLongSide):
         if (width, height) == source_dimensions:
             return image, width, height
 
+        import torch
         from comfy.utils import common_upscale
 
+        promote = upscale_method == "lanczos" and image.dtype == torch.bfloat16
         resized = common_upscale(
-            image.movedim(-1, 1),
+            (image.float() if promote else image).movedim(-1, 1),
             width,
             height,
             upscale_method,
             "disabled",
         )
+        if promote:
+            resized = resized.to(image)
         if image.shape[3] == 1 and resized.ndim == 3:
             resized = resized.unsqueeze(1)
         return resized.movedim(1, -1), width, height
 
 
-class ImageDimensionsByPixelBudget:
+class ImageDimensionsByPixelBudget(SizeFeedback):
     DESCRIPTION = (
         "Calculates aligned dimensions from an image without upscaling or "
         "exceeding the selected pixel budget."
@@ -220,7 +226,6 @@ class ImageDimensionsByPixelBudget:
         "Aligned target width in pixels.",
         "Aligned target height in pixels.",
     )
-    FUNCTION = "calculate"
     CATEGORY = "LFGG/sizing"
 
     def calculate(self, image, max_pixels, divisible_by):

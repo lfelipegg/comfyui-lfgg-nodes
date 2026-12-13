@@ -137,6 +137,10 @@ try {
       await button("Duplicate figure").click();
       assert.deepEqual(await state(), initial);
       await button("Cancel").click();
+      assert.ok(await button("Keep editing").evaluate(b => document.activeElement === b));
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await button("Discard").click();
       assert.deepEqual(await state(), initial);
       await button("Edit scene").click();
       await button("Add camera").click();

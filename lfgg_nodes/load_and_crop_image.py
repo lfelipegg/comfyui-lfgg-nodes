@@ -307,6 +307,7 @@ class LoadAndCropImage:
             for path in root.rglob("*")
             if path.is_file() and path.resolve().is_relative_to(root)
         )
+        images = folder_paths.filter_files_content_types(images, ["image"])
         return {
             "required": {
                 "image": (
@@ -431,6 +432,8 @@ class LoadAndCropImage:
                     )
                 )
                 oriented = oriented.crop((x, y, x + crop_width, y + crop_height))
+                if "transparency" in oriented.info and "A" not in oriented.getbands():
+                    oriented = oriented.convert("RGBA")
                 rgb = torch.from_numpy(
                     np.array(oriented.convert("RGB"), dtype=np.float32, copy=True)
                     / 255.0
@@ -477,7 +480,7 @@ class LoadAndCropImage:
         }
 
     @classmethod
-    def IS_CHANGED(cls, image):
+    def IS_CHANGED(cls, image, **_inputs):
         return _content_hash(image)
 
     @classmethod

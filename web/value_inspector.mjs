@@ -8,7 +8,7 @@ const installed = Symbol("lfggValueInspector");
 
 export function installValueInspector(
   node,
-  { document = globalThis.document } = {},
+  { document = globalThis.document, events, copyText = text => navigator.clipboard.writeText(text) } = {},
 ) {
   if (node.comfyClass !== VALUE_INSPECTOR_ID || node[installed] || !document) {
     return node[installed];
@@ -69,14 +69,70 @@ export function installValueInspector(
     minWidth: "0",
     overflowWrap: "anywhere",
   });
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.textContent = "Copy report";
+  copy.dataset.role = "copy-report";
+  copy.style.marginLeft = "auto";
+  copy.disabled = true;
+  heading.style.flexWrap = "wrap";
+  heading.style.gap = UI.tightGap + "px";
+  heading.append(copy);
   root.append(heading, report, status);
   initializeRoot(node, root, document, heading);
 
-  let lastReport;
+  let lastReport, observed, messageText;
+  // Only compare graph inputs and scalar widget values. Layout, previews
+  // and other session state do not indicate that the report changed.
+  const snapshot = () => {
+    const values = [];
+    const visited = new Set();
+    const pending = [node];
+    while (pending.length && visited.size < 128) {
+      const current = pending.pop();
+      if (visited.has(current)) continue;
+      visited.add(current);
+      if (current !== node) {
+        for (const w of current.widgets ?? []) {
+          if (w.serialize === false || w.options?.serialize === false) continue;
+          const value = w.value;
+          if (["string", "number", "boolean"].includes(typeof value)) values.push(w.name, value);
+        }
+      }
+      for (const input of current.inputs ?? []) {
+        const id = input.link;
+        if (id == null) continue;
+        const link = node.graph?.links?.[id] ?? node.graph?.links?.get?.(id);
+        values.push(input.name, id, link?.origin_id, link?.origin_slot);
+        const source = node.graph?.getNodeById?.(link?.origin_id);
+        if (source) pending.push(source);
+      }
+    }
+    return values;
+  };
+  const unchanged = () => {
+    const current = snapshot();
+    return observed?.length === current.length && current.every((v, i) => Object.is(v, observed[i]));
+  };
+  copy.onclick = async () => {
+    if (!lastReport) return;
+    const text = report.textContent;
+    let feedback;
+    try {
+      await copyText(text);
+      feedback = "Copied.";
+    } catch {
+      feedback = "Clipboard unavailable. Select the report to copy manually.";
+      report.focus?.();
+    }
+    if (text === lastReport) status.textContent = messageText + " " + feedback;
+  };
   const render = (state, message) => {
     report.dataset.stale = String(state === "stale");
     report.textContent = lastReport ?? INITIAL_REPORT;
     status.dataset.state = state;
+    copy.disabled = !lastReport;
+    messageText = message;
     status.textContent = message;
   };
 
@@ -97,6 +153,7 @@ export function installValueInspector(
     const result = originalExecuted?.apply(this, arguments);
     const next = message?.report?.[0];
     if (typeof next === "string") {
+      observed = snapshot();
       lastReport = next;
       render("current", "Current report.");
     } else {
@@ -122,11 +179,34 @@ export function installValueInspector(
     return result;
   };
 
+  const changed = () => {
+    if (lastReport !== undefined && status.dataset.state === "current" && !unchanged())
+      render("stale", "Input changed · showing previous report.");
+  };
+  const cached = event => {
+    if (lastReport !== undefined && event.detail?.nodes?.some(id => String(id) === String(node.id)) && unchanged())
+      render("current", "Current report (cached).");
+  };
+  const connections = node.onConnectionsChange;
+  node.onConnectionsChange = function (...args) {
+    const result = connections?.apply(this, args);
+    changed();
+    return result;
+  };
+  events?.addEventListener("graphChanged", changed);
+  events?.addEventListener("execution_cached", cached);
+  const removed = node.onRemoved;
+  node.onRemoved = function (...args) {
+    events?.removeEventListener("graphChanged", changed);
+    events?.removeEventListener("execution_cached", cached);
+    return removed?.apply(this, args);
+  };
+
   const widget = node.addDOMWidget(
     "lfgg_value_inspector",
     "lfgg_value_inspector",
     root,
-    { serialize: false, getMinHeight: () => 104 },
+    { serialize: false, getMinHeight: () => 164 },
   );
   widget.serialize = false;
   widget.options.serialize = false;

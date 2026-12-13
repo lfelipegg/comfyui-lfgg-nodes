@@ -1,5 +1,59 @@
 import { UI, canvasTheme, drawIdentity, resolvedWidth, setWidgetHidden } from "./node_ui.mjs";
 
+const IMAGE_NODES = new Set([
+  "LFGG_ImageDimensionsByLongSide", "LFGG_ImageDimensionsByPixelBudget",
+  "LFGG_ImageDimensionsByMegapixels", "LFGG_ResizeImageByLongSide",
+]);
+const sizes = new WeakMap();
+const sizingNames = ["aspect_ratio", "custom_ratio_width", "custom_ratio_height",
+  "divisible_by", "long_side", "megapixels", "batch_size"];
+
+export function alignedSize(node) {
+  const widget = name => node.widgets.find(w => w.name === name);
+  const values = sizingNames.map(name => widget(name)?.value);
+  const max = widget("divisible_by")?.options?.max ?? 16384;
+  const key = JSON.stringify([...values, max]);
+  const cached = sizes.get(node);
+  if (cached?.key === key) return cached.size;
+  const [ratio, customW, customH, step, side, mp] = values;
+  const [w, h] = ratio === "Custom" ? [customW, customH] : String(ratio).split(":").map(Number);
+  const align = n => Math.floor(n / step) * step;
+  let size;
+  if ([w, h, step].every(v => Number.isInteger(v) && v > 0 && v <= max)) {
+    if (mp !== undefined && mp > 0 && mp <= max ** 2 / 1048576) {
+      const pixels = Math.floor(mp * 1048576);
+      const axis = (a, b) => align(Math.min(max, max * a / b, Math.sqrt(Math.floor(pixels * a / b))));
+      const width = axis(w, h), height = axis(h, w);
+      if (width && height) size = [width, height];
+    } else if (Number.isInteger(side) && side >= 16 && side <= max) {
+      const limit = Math.floor(side / step);
+      let best = Infinity, area = 0, longest = 0;
+      for (let x = 1; x <= limit; x++) {
+        const low = Math.floor(x * h / w);
+        for (const candidate of [low, low + 1]) {
+          const y = Math.max(1, Math.min(limit, candidate));
+          const error = Math.max(x * h, y * w) / Math.min(x * h, y * w);
+          if (error < best || (error === best && (x * y > area ||
+              (x * y === area && Math.max(x, y) > longest)))) {
+            best = error;
+            area = x * y;
+            longest = Math.max(x, y);
+            size = [x * step, y * step];
+          }
+        }
+      }
+    }
+  }
+  sizes.set(node, { key, size });
+  return size;
+}
+
+export function pixelBudget([width, height], count) {
+  const pixels = width * height * count;
+  const over = pixels > 16777216;
+  return { over, label: `${over ? "Over · " : ""}${pixels.toLocaleString("en-US")} / 16,777,216 pixels` };
+}
+
 const NODE_IDS = new Set([
   "LFGG_DimensionsByAspectRatio",
   "LFGG_CompositionImageByAspectRatio",
@@ -225,7 +279,8 @@ export function installRatioPreview(
   node,
   { isConfiguring = () => false } = {},
 ) {
-  if (!NODE_IDS.has(node.comfyClass)) {
+  const image = IMAGE_NODES.has(node.comfyClass);
+  if (!image && !NODE_IDS.has(node.comfyClass)) {
     return undefined;
   }
   if (node[installedPreview]) {
@@ -238,26 +293,46 @@ export function installRatioPreview(
   const aspectRatio = byName("aspect_ratio");
   const customWidth = byName("custom_ratio_width");
   const customHeight = byName("custom_ratio_height");
-  if (!aspectRatio || !customWidth || !customHeight) {
+  if (!node.addCustomWidget || (!image && (!aspectRatio || !customWidth || !customHeight))) {
     return undefined;
   }
-  aspectRatio.options ??= {};
-  aspectRatio.options.getOptionLabel = (value) =>
-    ASPECT_RATIO_LABELS[value] ?? value;
-  customWidth.options ??= {};
-  customHeight.options ??= {};
-
+  if (!image) {
+    aspectRatio.options ??= {};
+    aspectRatio.options.getOptionLabel = value => ASPECT_RATIO_LABELS[value] ?? value;
+  }
+  let last;
+  const batch = byName("batch_size");
+  const caption = () => {
+    const dynamic = image || sizingNames.some(name => linked(node, name));
+    const size = dynamic ? last : alignedSize(node);
+    if (!size) return [dynamic ? "Run to resolve output" : "No aligned output fits"];
+    const lines = [`${dynamic ? "Last output" : "Aligned"} ${size[0]} × ${size[1]}`];
+    if (batch) lines.push(pixelBudget(size, dynamic ? size[2] : batch.value).label);
+    return lines;
+  };
+  const graphicHeight = () => image ? 0 : previewHeight(preview);
   let preview = {
     type: "lfgg_ratio_preview",
     name: "lfgg_ratio_preview",
     serialize: false,
     options: { serialize: false },
-    computeSize: () => [0, previewHeight(preview)],
+    caption,
+    computeSize: () => [0, graphicHeight() + (batch ? 44 : 24)],
     draw: (ctx, drawNode, width, y, _height, lowQuality) => {
       preview.width = resolvedWidth(drawNode, width, preview.y === 0 && y === 1);
-      drawPreview(ctx, preview, preview.width, y, lowQuality);
+      if (!image) drawPreview(ctx, preview, preview.width, y, lowQuality);
+      if (lowQuality) return;
+      ctx.fillStyle = canvasTheme().text;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.font = `${UI.secondarySize}px sans-serif`;
+      const top = y + graphicHeight() + 10;
+      if (image) drawIdentity(ctx, UI.inset, top - 6);
+      caption().forEach((line, i) => ctx.fillText(line, UI.inset + 11, top + i * 18,
+        Math.max(1, preview.width - 2 * UI.inset - 11)));
     },
     getState: () => {
+      if (image) return { kind: "dynamic", label: caption()[0] };
       const aspectDynamic = linked(node, "aspect_ratio");
       const customDynamic =
         aspectRatio.value === "Custom" &&
@@ -272,20 +347,33 @@ export function installRatioPreview(
     },
   };
   preview = node.addCustomWidget(preview) ?? preview;
-  const previewIndex = node.widgets.indexOf(preview);
-  if (previewIndex >= 0) node.widgets.splice(previewIndex, 1);
-  node.widgets.splice(node.widgets.indexOf(aspectRatio) + 1, 0, preview);
-
+  if (!image) {
+    const previewIndex = node.widgets.indexOf(preview);
+    if (previewIndex >= 0) node.widgets.splice(previewIndex, 1);
+    node.widgets.splice(node.widgets.indexOf(aspectRatio) + 1, 0, preview);
+  }
+  const executed = node.onExecuted;
+  node.onExecuted = function (message) {
+    const result = executed?.apply(this, arguments);
+    const size = message?.lfgg_size?.at(-1);
+    if (Array.isArray(size) && size.length === (batch ? 3 : 2) && size.every(Number.isInteger)) {
+      last = size;
+      preview.triggerDraw?.();
+      node.setDirtyCanvas?.(true, true);
+    }
+    return result;
+  };
   const controller = {
     widget: preview,
     update: undefined,
     isConfiguring,
   };
   const update = (shrink) => {
-    const showCustom =
-      aspectRatio.value === "Custom" || linked(node, "aspect_ratio");
-    setWidgetHidden(node, customWidth, !showCustom);
-    setWidgetHidden(node, customHeight, !showCustom);
+    if (!image) {
+      const showCustom = aspectRatio.value === "Custom" || linked(node, "aspect_ratio");
+      setWidgetHidden(node, customWidth, !showCustom);
+      setWidgetHidden(node, customHeight, !showCustom);
+    }
     resize(node, shrink && !controller.isConfiguring(), controller);
     preview.triggerDraw?.();
     node.setDirtyCanvas?.(true, true);
@@ -293,7 +381,7 @@ export function installRatioPreview(
   controller.update = update;
   node[installedPreview] = controller;
 
-  for (const widget of [aspectRatio, customWidth, customHeight]) {
+  for (const widget of sizingNames.map(byName).filter(Boolean)) {
     composeCallback(widget, update);
   }
   const originalConnectionsChange = node.onConnectionsChange;

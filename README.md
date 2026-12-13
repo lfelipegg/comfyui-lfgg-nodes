@@ -67,6 +67,13 @@ prefer aspect fidelity before pixel area, with a deterministic side-size
 tie-break. The megapixel nodes scale proportionally to their budget, then
 round both dimensions down to the requested alignment.
 
+The ratio graphic shows the requested shape. **Aligned** gives the output
+size after rounding. Composition also shows the batch total against its
+16,777,216 pixel limit. For linked or image-derived sizes, queue once to
+see **Last output**. That caption describes the last result and never
+queues a run. For example, 4096 × 2160 at a long-side cap of 1024 and
+alignment 8 gives 880 × 464.
+
 `LFGG Dimensions by Aspect Ratio` shows a theme-aware preview of the requested
 aspect ratio directly below its selector, with the ratio shape above a fixed
 background grid. The selector adds common-use descriptions while workflows
@@ -171,7 +178,11 @@ even if you later cancel the scene.
 Older scenes upgrade in memory with the same pose, pins and camera framing.
 The new skin can change the silhouette. **Apply** writes the upgraded scene
 and its solved rotations, contacts and camera settings to the graph.
-**Cancel** discards the draft. The CPU renderer reads both scene versions.
+The footer counts pixels across all created cameras. Linked sizes use a
+local estimate until execution. **Cancel** or Escape asks before discarding
+changes. Choose **Keep editing** to return to the draft or **Discard** to
+leave it. Undo back to the applied scene to exit without a prompt.
+The CPU renderer reads both scene versions.
 [Editor controls](web/docs/LFGG_PoseStudio/en.md) ·
 [Two-view API workflow](workflows/pose_studio.json)
 
@@ -229,7 +240,8 @@ resamples the complete image with cropping disabled. Its `upscale_method`
 defaults to `lanczos`; the other native choices are `nearest-exact`, `bilinear`,
 `area`, and `bicubic`. It preserves the batch and returns the resized `IMAGE`,
 `width`, and `height`. When the aligned dimensions already match the source, it
-returns the original tensor without resampling. Inputs must contain finite
+returns the original tensor without resampling. BF16 Lanczos uses FP32
+for resampling and returns BF16 on the input device. Inputs must contain finite
 floating-point values with 1, 3, or 4 channels and at most 268,435,456 pixels
 across the batch.
 
@@ -240,6 +252,8 @@ without resampling. Alpha produces an Alpha-derived mask using ComfyUI's
 transparent-is-white convention. Stable ID `LFGG_LoadAndCropImage`.
 Only the oriented crop is converted to float32 tensors; returned image and mask
 storage does not retain the full source image.
+Wiring consumers leaves the crop intact. Execution preserves both authored
+ratio values. PNG palette transparency and color keys contribute to the mask.
 
 Persisted inputs, in order, are:
 
@@ -272,6 +286,9 @@ are preserved. A failed preview shows a recovery message; reselect or upload the
 image to retry. Execution results received during loading apply once that image
 is ready.
 
+The picker filters by host image extensions. Decoding and single-frame
+checks still run on load. Replacing the file invalidates its cached crop.
+
 The crop preview starts compact and remains draggable. **Edit crop** reveals
 the precise X/Y/width controls and a larger preview; height stays read-only.
 The dimensions caption is in source pixels. **Hide crop controls** changes
@@ -286,6 +303,9 @@ remove, replace, or toggle rows. Each strength has arrows for 0.05 adjustments;
 click the value itself for direct numeric entry. One combined strength is shown
 by default. Enable `Separate Model and Clip strength` in the node settings to
 show and edit the model and CLIP strengths independently.
+When you switch back to combined strengths, the confirmation counts rows
+with unequal strengths, including disabled rows. Confirm to copy the model
+strength to CLIP in those rows. Cancel keeps both strengths separate.
 Rows stack their strength controls at narrow widths instead of compressing
 filenames. Basenames are ellipsized with folder context when needed; **Show
 full path** opens a selectable native prompt. The node's native context menu
@@ -296,6 +316,9 @@ Refresh node definitions after adding or removing LoRA files. A saved folder
 that no longer exists remains visible but offers no new choices; existing rows
 remain intact and missing selected files fail with an actionable error. The
 node is standalone and does not require rgthree.
+Add is disabled for empty or missing folders. With no active rows, both
+inputs pass through unchanged. Picker defaults in the prompt never replace
+an enabled file.
 
 `LFGG Save Image Dynamic` is in `LFGG/Image`. It saves one PNG per batch frame
 with separate output-relative path and filename templates. Supported brace
@@ -304,6 +327,12 @@ tokens are `{model}`, `{date}`, `{time}`, `{datetime}`, `{width}`, `{height}`,
 `unknown_model`. PNG compression is fixed at level 4, and the node returns only
 standard output-relative saved-image previews. One execution is limited to
 268,435,456 total pixels across its image batch.
+
+**Relative destination** shows a read-only example with one PNG extension
+and a counter suffix if neither template supplies a counter. Braces mark
+values resolved at execution, including a linked model. The preview never
+reads the filesystem or reserves a name. Metadata is a request that the
+server can disable.
 
 `LFGG Prompt Composer` is in `LFGG/text`. Stable ID
 `LFGG_PromptComposer`. Its persisted inputs are the multiline
@@ -341,6 +370,8 @@ entries, then choose **Insert selected**: one inserts `__folder/name__`;
 multiple insert `{__folder/first__|__folder/second__}` in selection order.
 Filtering preserves checked entries. **Cancel** or Escape discards the pending
 selection. The style selector uses ComfyUI's searchable combo menu.
+Connecting the template closes pending pickers and disables both insertion
+controls. Disconnect it to edit the original local text.
 These transient editing controls insert at the text caret, replace selected
 text, and do not add workflow state. **Refresh libraries** revalidates the
 catalog through bounded `GET /lfgg/v1/prompt-composer/libraries`; a failed
@@ -454,6 +485,12 @@ shortcut for the rest, and shows the attached-size estimate. **Refresh models** 
 a saved id that is no longer listed, marked as missing. The reply streams into
 ComfyUI's progress text; the final prompt also appears in a read-only,
 selectable **Generated prompt** report that is restored on workflow reload.
+Keyboard focus and list scroll stay with the selected skill or reference
+during picker changes.
+
+With **share** and **server default**, the node can unload every loaded
+router model. On a shared server, select an explicit model to limit unloading
+to that model.
 
 Under `share`, the node calls `comfy.model_management.unload_all_models()` and
 `soft_empty_cache()` before the request so ComfyUI's models move to RAM, then
@@ -500,6 +537,12 @@ shortcuts do not intercept native buttons, media controls, or text fields.
 Connected boundaries remain discoverable and read-only, including inactive
 inputs. Disconnecting restores the saved local value. Unavailable or invalid
 previews leave the native numeric fallback visible. There is no waveform.
+Linked boundaries disable the corresponding Set action and shortcut.
+Editing the other mark or changing modes keeps each linked local value.
+Enter decimal seconds or HH:MM:SS.mmm. Enter or Tab shows the frame-aligned
+time. Invalid edits restore the previous interval with an example. Use -1
+for the end of the source. Closing the timeline recovers its compact height
+unless you enlarged the node.
 
 Crop and video editors share one presentation-only workflow property,
 `node.properties.lfgg_editor_expanded`. Only Boolean `true` opens the editor;
@@ -516,7 +559,9 @@ widget and combo types, and chained native reroutes or routing organizers
 propagate that type without entering prompt execution.
 
 The node begins with one empty channel and supports up to 32 channels.
-Right-click for Add, Rename, and Remove actions. The legacy renderer also
+Open **Channel actions** with Enter or Space and select a channel to rename
+or remove. Add creates another pair of sockets. Right-click also offers these
+actions. The legacy renderer also
 supports double-clicking a label to rename it; Nodes 2.0 lists numbered channel
 actions in the native menu. Long labels are visually ellipsized, and the rename
 prompt retains the complete label. Unconnected unlabeled channels beyond the
@@ -532,7 +577,9 @@ conversion inside groups or subgraphs are intentionally unsupported.
 `LFGG Boolean Switch` and `LFGG Index Switch` are executable lazy nodes in
 `LFGG/workflow`, with stable IDs `LFGG_BooleanSwitch` and `LFGG_IndexSwitch`.
 The Boolean selector maps `False` to `false` and `True` to `true`; the Index
-selector is zero-based. Each switch evaluates only its
+selector is zero-based. The arrow names the local choice and flags a missing
+connection. A linked selector is marked as controlled upstream.
+Each switch evaluates only its
 selected branch, and a selected missing branch or an invalid selector fails
 with an actionable LFGG error. The index node starts with branches `0` and
 `1`, adds one trailing branch after its last branch receives a real link, and
@@ -553,6 +600,7 @@ inline flags and capture references such as `\1` and `\g<name>`. An empty
 search returns the input text unchanged. Malformed regexes, invalid capture
 references, non-string inputs, and values over the 1 MiB
 text/replacement/output or 4 KiB search limits fail with an actionable error.
+Replacement escapes count at their expanded UTF-8 size.
 These nodes make no file or network I/O. Regexes are locally authored workflow
 patterns; Python's standard library engine has no hard match timeout.
 
@@ -560,7 +608,8 @@ patterns; Python's standard library engine has no hard match timeout.
 joins connected `text_1` through `text_32` in order with a literal `separator`.
 It begins with two inputs and adds one trailing socket after the final input
 receives a real link, up to 32; the saved count never shrinks and restored
-disconnected sockets do not grow. Missing inputs are omitted, while supplied
+disconnected sockets do not grow. **Available** marks a free trailing socket.
+Missing inputs are omitted, while supplied
 empty strings and whitespace are preserved. The separator, each input, and the
 joined output are valid UTF-8 text limited to 1 MiB; invalid values fail with an
 actionable error. It makes no file or network I/O.
@@ -577,7 +626,10 @@ Unknown objects show only their qualified runtime type.
 The `*` input is ComfyUI's V1 wildcard escape hatch, so native reroutes and some
 custom socket types may have link-type limitations. The report is session-only:
 it is not saved into workflow JSON, and a previous report is marked stale while
-a later execution is pending or fails. Normal ComfyUI caching applies.
+a later execution is pending or fails. Reconnecting the input or changing an
+observed upstream widget also marks it stale. Normal ComfyUI caching applies.
+**Copy report** copies the displayed, redacted text. If clipboard access is
+blocked, select the text and copy it manually.
 Enlarging the node gives the selectable report more room. Overflow scrolls
 inside the report; a separate status line identifies waiting, current, or
 stale content without replacing the last successful report.
@@ -617,7 +669,8 @@ refreshes this one. Bursts collapse into one request within 500 ms; there is
 no interval timer. Under `newest first`, newly listed items select the newest
 one unless the current selection is playing, in which case the selection stays
 and the new items simply appear in the grid. A kept selection survives a
-refresh; a missing one clears. States are announced in a polite live region:
+refresh. Changed size, modification time or media type reloads the preview.
+Overwrites with identical metadata cannot be detected. A missing item clears. States are announced in a polite live region:
 `no items match`, loading, stale (the previous list is dimmed while a refresh
 is in flight), error (the route message is shown verbatim and the last valid
 list is preserved), `list may be incomplete: scan cap reached`, and folder not
@@ -781,6 +834,7 @@ Additional dispositions:
 python -m pip install -e ".[dev]"
 node --test tests/frontend/pose*.test.mjs
 node --test tests/frontend/ratio_preview.test.mjs
+node --test tests/frontend/save_image_dynamic.test.mjs
 node --test tests/frontend/crop_editor.test.mjs
 node --test tests/frontend/power_lora_loader.test.mjs
 node --test tests/frontend/video_cutter.test.mjs

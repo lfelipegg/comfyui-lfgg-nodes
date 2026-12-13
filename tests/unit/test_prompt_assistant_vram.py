@@ -125,3 +125,12 @@ def test_post_reply_step_unloads_in_router_mode_and_warns_otherwise():
     assert asyncio.run(release_llm(client, "a")) == [
         "could not unload a: LFGG Prompt Assistant: HTTP 500"
     ]
+
+
+def test_policy_tooltip_explains_router_scope():
+    from lfgg_nodes.prompt_assistant import PromptAssistant
+
+    tooltip = PromptAssistant.INPUT_TYPES()["required"]["vram_policy"][1]["tooltip"]
+    assert "every loaded router model" in tooltip
+    assert "explicit model" in tooltip
+    assert "single-model" in tooltip

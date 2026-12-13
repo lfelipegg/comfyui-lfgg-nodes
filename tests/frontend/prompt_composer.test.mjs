@@ -536,3 +536,40 @@ test("a failed shared refresh retains the valid catalog for later nodes", async 
   assert.equal(byRole(first, "wildcards").children[1].value, "saved");
   assert.equal(byRole(second, "wildcards").children[1].value, "saved");
 });
+
+test("a template link cancels open pickers and rejects stale style callbacks", async () => {
+  const node = graphNode();
+  node.inputs = [{ name: "prompt_template", link: null }];
+  const widget = installPromptComposer(node, {
+    document: documentStub,
+    fetchLibraries: async () => ({
+      ok: true, wildcards: [{ name: "a", disabled: false }], styles: [{ name: "b", disabled: false }],
+    }),
+  });
+  await widget.lfggReady;
+  const old = globalThis.LiteGraph;
+  let late, closed = false;
+  globalThis.LiteGraph = { ContextMenu: class {
+    constructor(items, options) { late = () => options.callback(items[0]); }
+    close() { closed = true; }
+  } };
+  try {
+    const wild = byRole(widget, "wildcards");
+    const style = byRole(widget, "styles");
+    wild.dispatch("pointerdown");
+    style.dispatch("pointerdown");
+    node.inputs[0].link = 0;
+    node.onConnectionsChange?.();
+    assert.ok(wild.disabled && style.disabled && closed);
+    assert.equal(byRole(widget, "wildcard-picker").style.display, "none");
+    wild.value = "a";
+    wild.dispatch("change");
+    node.inputs[0].link = null;
+    node.onConnectionsChange();
+    late();
+    assert.equal(node.widgets[0].value, "front END");
+    style.value = "b";
+    style.dispatch("change");
+    assert.equal(node.widgets[0].value, "front [[style:b]], ");
+  } finally { globalThis.LiteGraph = old; }
+});

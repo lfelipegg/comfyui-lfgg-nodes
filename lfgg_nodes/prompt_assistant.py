@@ -1433,9 +1433,13 @@ class PromptAssistant:
                     {
                         "default": "share",
                         "tooltip": (
-                            "share moves ComfyUI models to RAM before the call and "
-                            "unloads the language model after it (router mode); "
-                            "keep_llm_loaded skips the unload; off does nothing."
+                            "share moves ComfyUI models to RAM. Server default can "
+                            "unload every loaded router model. Choose an "
+                            "explicit model on shared servers to unload only "
+                            "that model. "
+                            "In single-model mode the model stays loaded. "
+                            "keep_llm_loaded only moves ComfyUI models to RAM. "
+                            "off changes neither."
                         ),
                     },
                 ),

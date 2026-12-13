@@ -1,3 +1,4 @@
+import { alignedSize } from "../ratio_preview.mjs";
 import { initializeRoot, setWidgetHidden } from "../node_ui.mjs";
 import { omitPresentationValues } from "../editor_view.mjs";
 import { loadScene, parseScene } from "./scene.mjs";
@@ -18,31 +19,8 @@ async function profiles() {
 }
 
 function aspect(node) {
-  const get = (key) => input(node, key)?.value;
-  const ratio = get("aspect_ratio");
-  const [w, h] =
-    ratio === "Custom"
-      ? [get("custom_ratio_width"), get("custom_ratio_height")]
-      : String(ratio).split(":").map(Number);
-  const limit = Math.min(16384, Math.floor(get("long_side") / get("divisible_by")));
-  let best = Infinity,
-    result = 1,
-    area = 0;
-  for (let x = 1; x <= limit; x++) {
-    const ideal = (x * h) / w;
-    for (const y of [
-      Math.min(limit, Math.max(1, Math.floor(ideal))),
-      Math.min(limit, Math.max(1, Math.ceil(ideal))),
-    ]) {
-      const error = Math.max(x * h, y * w) / Math.min(x * h, y * w);
-      if (error < best || (error === best && x * y > area)) {
-        best = error;
-        result = x / y;
-        area = x * y;
-      }
-    }
-  }
-  return result;
+  const [width, height] = alignedSize(node) ?? [1, 1];
+  return width / height;
 }
 
 function slots(node, scene) {
@@ -261,6 +239,7 @@ export function install(node, app) {
         {
           compose: composing,
           unresolved: unresolvedSize(),
+          size: alignedSize(node),
           shots: node.properties.lfggCameraShots,
         },
       );
