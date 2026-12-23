@@ -7,6 +7,11 @@ user message. The reply is returned as `prompt` and shown in the read-only
 **Generated prompt** report. The node never installs, starts, or stops the
 server.
 
+All Prompt Assistant nodes in one ComfyUI process take turns automatically,
+including model cleanup. You can connect them directly to **LFGG String Join**
+in the order you want their prompts to appear. This works with every VRAM
+policy.
+
 Configure the server and skills in
 `<ComfyUI user directory>/lfgg_nodes/config.json` under `prompt_assistant`:
 `server.base_url` (http or https, host and port only), optional

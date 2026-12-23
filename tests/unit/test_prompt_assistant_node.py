@@ -4,6 +4,7 @@ import json
 import logging
 import socket
 import sys
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -201,6 +202,105 @@ def test_share_policy_sequences_unload_stream_and_release(monkeypatch, tmp_path)
     asyncio.run(harness.run(scenario))
 
 
+@pytest.mark.parametrize("policy", ["share", "keep_llm_loaded", "off"])
+def test_assistants_serialize_through_model_release(monkeypatch, tmp_path, policy):
+    harness = Harness(monkeypatch, tmp_path)
+
+    async def scenario(server):
+        server.states = {"vision-model": ["unloaded"]}
+        server.chunks = [sse(chunk("One ")), sse(chunk("reply", finish="stop"))]
+        server.chunk_delay = 0.02
+        first, second = await asyncio.wait_for(
+            asyncio.gather(
+                generate(unique_id="1", seed=1),
+                generate(unique_id="2", seed=2, vram_policy=policy),
+            ),
+            timeout=5,
+        )
+        assert first["result"] == second["result"] == ("One reply",)
+        chat = [("GET", "/health"), ("POST", "/v1/chat/completions")]
+        release = [
+            ("GET", "/models"),
+            ("POST", "/models/unload"),
+            ("GET", "/models"),
+        ]
+        assert paths(server) == chat + release + chat + (
+            release if policy == "share" else []
+        )
+        assert [node for node, _ in harness.progress] == ["1", "1", "2", "2"]
+
+    asyncio.run(harness.run(scenario))
+
+
+def test_failure_hands_off_to_assistant_on_another_loop(monkeypatch, tmp_path):
+    harness = Harness(monkeypatch, tmp_path)
+
+    async def scenario(server):
+        server.props = {"modalities": {"vision": False}}
+        server.health_delay = 0.05
+        first = asyncio.create_task(generate(image_1=torch.zeros(1, 8, 8, 3)))
+        second = asyncio.to_thread(asyncio.run, generate(vram_policy="off"))
+        error, result = await asyncio.wait_for(
+            asyncio.gather(first, second, return_exceptions=True), timeout=5
+        )
+        assert isinstance(error, PromptAssistantError)
+        assert "--mmproj" in str(error)
+        assert result["result"] == ("Hello world",)
+        assert paths(server) == [
+            ("GET", "/health"),
+            ("GET", "/props"),
+            ("GET", "/health"),
+            ("POST", "/v1/chat/completions"),
+        ]
+
+    asyncio.run(harness.run(scenario))
+
+
+def test_cancelled_assistants_wait_for_offload_and_skip_abandoned_requests(
+    monkeypatch, tmp_path
+):
+    harness = Harness(monkeypatch, tmp_path)
+
+    async def scenario(server):
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+        finish = threading.Event()
+
+        def unload():
+            loop.call_soon_threadsafe(started.set)
+            finish.wait(timeout=5)
+
+        sys.modules["comfy.model_management"].unload_all_models = unload
+        active = asyncio.create_task(generate(seed=1))
+        try:
+            await asyncio.wait_for(started.wait(), 5)
+            abandoned = asyncio.create_task(generate(seed=2, vram_policy="off"))
+            following = asyncio.create_task(generate(seed=3, vram_policy="off"))
+            await asyncio.sleep(0)  # Both tasks have entered generate.
+            abandoned.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await abandoned
+            active.cancel()
+            done, _ = await asyncio.wait(
+                {active, following}, timeout=0.1, return_when=asyncio.FIRST_COMPLETED
+            )
+            assert not done
+            assert paths(server) == [("GET", "/health")]
+        finally:
+            finish.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(active, 5)
+        assert (await asyncio.wait_for(following, 5))["result"] == ("Hello world",)
+        assert paths(server) == [
+            ("GET", "/health"),
+            ("GET", "/health"),
+            ("POST", "/v1/chat/completions"),
+        ]
+        assert server.requests[-1]["body"]["seed"] == 3
+
+    asyncio.run(harness.run(scenario))
+
+
 def test_other_policies_and_single_mode_warning(monkeypatch, tmp_path, caplog):
     harness = Harness(monkeypatch, tmp_path)
 
@@ -326,6 +426,11 @@ def test_interruption_propagates_and_skips_release(monkeypatch, tmp_path):
             await generate()
         await asyncio.wait_for(server.disconnected.wait(), 5)
         assert ("POST", "/models/unload") not in paths(server)
+        # A waiting assistant must check for an outstanding interruption
+        # before touching the server.
+        with pytest.raises(Interrupted):
+            await asyncio.wait_for(generate(), 5)
+        assert paths(server) == [("GET", "/health"), ("POST", "/v1/chat/completions")]
 
     asyncio.run(harness.run(scenario))
 

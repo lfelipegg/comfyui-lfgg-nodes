@@ -401,6 +401,13 @@ PNG when the tensor has alpha. `request` may be empty only when an image is
 connected. Unchanged inputs return the cached prompt without contacting the
 server.
 
+Prompt Assistant nodes in the same ComfyUI process run one at a time under
+every VRAM policy. Each waits for the previous assistant to finish generating
+and handling model cleanup. You can connect several assistants directly to
+String Join. It keeps the text in socket order regardless of which assistant
+runs first. Separate ComfyUI processes and other clients of the same
+`llama-server` run independently.
+
 The node reads the `prompt_assistant` section of the shared
 `<ComfyUI user directory>/lfgg_nodes/config.json` described under the Prompt
 Composer (`ComfyUI/user/lfgg_nodes/config.json` on a standard install; create

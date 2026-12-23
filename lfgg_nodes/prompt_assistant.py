@@ -16,7 +16,11 @@ import json
 import logging
 import posixpath
 import re
+import threading
 import time
+from collections import deque
+from contextlib import asynccontextmanager
+from contextvars import copy_context
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import urlsplit
 
@@ -1304,6 +1308,50 @@ def _log_warnings(warnings):
         LOGGER.warning("%s", warning)
 
 
+_generation_queue = deque()
+_queue_lock = threading.Lock()
+
+
+@asynccontextmanager
+async def _generation_slot():
+    """Serialize assistants even when ComfyUI uses different event loops."""
+    ready = asyncio.Event()
+    entry = (asyncio.get_running_loop(), ready)
+    # Only hold the thread lock for queue bookkeeping. Each waiter sleeps on
+    # its own loop, so streaming and cancellation can continue on every loop.
+    with _queue_lock:
+        if not _generation_queue:
+            ready.set()
+        _generation_queue.append(entry)
+    try:
+        await ready.wait()
+        yield
+    finally:
+        with _queue_lock:
+            was_first = _generation_queue[0] is entry
+            _generation_queue.remove(entry)
+            if was_first and _generation_queue:
+                loop, next_ready = _generation_queue[0]
+                loop.call_soon_threadsafe(next_ready.set)
+
+
+async def _generation_step(function, *args):
+    """Keep the slot until a worker finishes, even if its caller is cancelled."""
+    loop = asyncio.get_running_loop()
+    # Cancelling an await cannot stop a thread already encoding an image or
+    # moving models out of VRAM. Preserve the node context as to_thread does.
+    worker = loop.run_in_executor(None, copy_context().run, function, *args)
+    cancelled = None
+    while not worker.done():
+        try:
+            await asyncio.shield(worker)
+        except asyncio.CancelledError as error:
+            cancelled = error
+    if cancelled is not None:
+        raise cancelled
+    return worker.result()
+
+
 def skills_catalog(config):
     """Describe allowlisted skills for the picker: roots, files, and sizes."""
     discovery = discover_skills(config.skills_roots, config.skills)
@@ -1490,6 +1538,7 @@ class PromptAssistant:
             return "model must be a model id or 'server default'"
         return True
 
+    @_generation_slot()
     async def generate(
         self,
         master_prompt,
@@ -1512,19 +1561,22 @@ class PromptAssistant:
             )
         _validate_text(master_prompt, "master_prompt")
         _validate_text(skills, "skills")
-        config = await asyncio.to_thread(load_assistant_config)
+        check_interrupt = _interrupt_check()
+        if check_interrupt is not None:
+            check_interrupt()
+        config = await _generation_step(load_assistant_config)
         entries = parse_selection(skills)
-        discovery = await asyncio.to_thread(
+        discovery = await _generation_step(
             discover_skills, config.skills_roots, config.skills
         )
         _log_warnings(discovery.warnings)
-        attachments = await asyncio.to_thread(resolve_selection, entries, discovery)
-        unattached = await asyncio.to_thread(
+        attachments = await _generation_step(resolve_selection, entries, discovery)
+        unattached = await _generation_step(
             unattached_references, attachments, discovery
         )
-        attached = await asyncio.to_thread(read_attachments, attachments)
+        attached = await _generation_step(read_attachments, attachments)
         system = build_system_message(master_prompt, attached, unattached)
-        encoded = await asyncio.to_thread(
+        encoded = await _generation_step(
             encode_images, [image_1, image_2, image_3, image_4]
         )
         messages = build_messages(system, request, encoded)
@@ -1539,12 +1591,12 @@ class PromptAssistant:
                 await client.check_vision(model_id)
             if vram_policy in {"share", "keep_llm_loaded"}:
                 _log_warnings(
-                    await asyncio.to_thread(release_comfy_models, _model_management())
+                    await _generation_step(release_comfy_models, _model_management())
                 )
             prompt = await client.stream_chat(
                 body,
                 on_delta=lambda text: _send_progress(unique_id, text),
-                check_interrupt=_interrupt_check(),
+                check_interrupt=check_interrupt,
             )
             if vram_policy == "share":
                 _log_warnings(await release_llm(client, model_id))
